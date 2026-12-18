@@ -29,7 +29,7 @@ class LocalGameClient(
                 withContext(Dispatchers.Main) { onConnected() }
 
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
-                var line: String?
+                var line: String? = null
                 while (isActive && reader.readLine().also { line = it } != null) {
                     val decoded = LobbyProtocol.decode(line ?: continue) ?: continue
                     withContext(Dispatchers.Main) { onMessageReceived(decoded) }
