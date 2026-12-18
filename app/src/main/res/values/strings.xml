@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">فرمان‌پیک</string>
+    <string name="btn_vision_label">دکمهٔ بینایی</string>
+    <string name="onboarding_question">کاربر عادی هستی یا کاربر با مشکل بینایی؟</string>
+    <string name="btn_normal_user">کاربر عادی</string>
+    <string name="btn_vision_user">کاربر با مشکل بینایی</string>
+    <string name="home_question">می‌خواهی سرور (میزبان) باشی یا بازیکن (مهمان)؟</string>
+    <string name="btn_host">ساخت میز بازی</string>
+    <string name="btn_join">پیوستن به میز</string>
+    <string name="btn_start">آغاز بازی</string>
+    <string name="btn_send">ارسال</string>
+    <string name="btn_cancel_round">باطل کردن دور</string>
+    <string name="btn_play_yes">بازی شود</string>
+    <string name="btn_play_no">بازی نشود</string>
+    <string name="btn_play_again">بازی دوباره</string>
+</resources>

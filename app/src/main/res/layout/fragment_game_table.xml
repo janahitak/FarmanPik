@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/gameTableRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:padding="10dp">
+
+    <!-- Score & Round Status Header -->
+    <LinearLayout
+        android:id="@+id/scoreHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="10dp"
+        android:background="#44000000"
+        android:layout_marginBottom="8dp">
+
+        <TextView
+            android:id="@+id/tvScoreBoard"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="امتیاز تیم تو (۱ و ۳): ۰  |  تیم رقیب (۲ و ۴): ۰  (هدف: ۵۴)"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:textColor="@color/normal_text" />
+
+        <TextView
+            android:id="@+id/tvRoundInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="حکم: پیک | دست: ۱ از ۱۳"
+            android:textSize="14sp"
+            android:textColor="@color/normal_text"
+            android:layout_marginTop="4dp" />
+    </LinearLayout>
+
+    <!-- Center Trick Area -->
+    <LinearLayout
+        android:id="@+id/trickArea"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="vertical"
+        android:gravity="center"
+        android:padding="12dp"
+        android:background="#26000000"
+        android:layout_marginBottom="8dp">
+
+        <TextView
+            android:id="@+id/tvStatusBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAlignment="center"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:textColor="@color/normal_text"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:id="@+id/tvCenterTrick"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAlignment="center"
+            android:textSize="16sp"
+            android:lineSpacingExtra="6dp"
+            android:textColor="@color/normal_text" />
+
+        <!-- Dynamic Phase Controls (Bidding / Ruler Decision / Trump Choice) -->
+        <LinearLayout
+            android:id="@+id/phaseActionPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:gravity="center"
+            android:layout_marginTop="12dp"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Player 13-Card Hand -->
+    <TextView
+        android:id="@+id/tvHandLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="ورق‌های تو (شماره یک):"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:textColor="@color/normal_text"
+        android:layout_marginBottom="4dp" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/rvHand"
+        android:layout_width="match_parent"
+        android:layout_height="155dp"
+        android:clipToPadding="false"
+        android:paddingVertical="4dp" />
+
+    <!-- Fallback Send Button (Primary in Vision Mode alongside Volume Up) -->
+    <Button
+        android:id="@+id/btnSendCard"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:text="@string/btn_send"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:layout_marginTop="6dp" />
+
+</LinearLayout>

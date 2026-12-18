@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/cardContainer"
+    android:layout_width="96dp"
+    android:layout_height="136dp"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="8dp"
+    android:layout_marginHorizontal="4dp"
+    android:background="@drawable/bg_card_normal">
+
+    <TextView
+        android:id="@+id/tvCardSymbol"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="24sp"
+        android:textStyle="bold"
+        android:text="♠" />
+
+    <TextView
+        android:id="@+id/tvCardRank"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:text="تک"
+        android:layout_marginTop="4dp" />
+
+    <TextView
+        android:id="@+id/tvCardFullName"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:textAlignment="center"
+        android:text="تک پیک"
+        android:layout_marginTop="4dp" />
+
+</LinearLayout>

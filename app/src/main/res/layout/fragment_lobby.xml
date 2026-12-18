@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/lobbyScroll"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:id="@+id/lobbyRoot"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <TextView
+            android:id="@+id/tvLobbyHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="اتاق انتظار (۴ بازیکن)"
+            android:textSize="19sp"
+            android:textStyle="bold"
+            android:textColor="@color/normal_text"
+            android:layout_marginBottom="10dp" />
+
+        <TextView
+            android:id="@+id/tvConnectionInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="15sp"
+            android:textColor="@color/normal_text"
+            android:layout_marginBottom="12dp" />
+
+        <LinearLayout
+            android:id="@+id/clientJoinPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone"
+            android:layout_marginBottom="12dp">
+
+            <EditText
+                android:id="@+id/etHostIp"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_weight="1"
+                android:hint="نشانی IP میزبان (مثلاً 192.168.43.1)"
+                android:contentDescription="ورود نشانی آی‌پی گوشی میزبان"
+                android:text="192.168.43.1"
+                android:inputType="text"
+                android:textColor="@color/normal_text"
+                android:textColorHint="#AAAAAA" />
+
+            <Button
+                android:id="@+id/btnConnectHost"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:text="اتصال"
+                android:contentDescription="اتصال به میزبان" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvPlayersList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="16sp"
+            android:lineSpacingExtra="8dp"
+            android:textColor="@color/normal_text"
+            android:padding="12dp"
+            android:background="#33000000"
+            android:layout_marginBottom="14dp" />
+
+        <LinearLayout
+            android:id="@+id/hostTeamPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:background="#33000000"
+            android:layout_marginBottom="14dp">
+
+            <TextView
+                android:id="@+id/tvTeamManageTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="تنظیم تیم‌ها (تیم الف: ۱ و ۳  |  تیم ب: ۲ و ۴):"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/normal_text"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:layout_marginBottom="8dp">
+
+                <Button
+                    android:id="@+id/btnSwap12"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:text="جابه‌جایی ۲ ↔ ۳"
+                    android:contentDescription="جابه‌جایی بازیکن جایگاه دو و سه برای تغییر هم‌تیمی"
+                    android:textSize="13sp"
+                    android:layout_marginEnd="6dp" />
+
+                <Button
+                    android:id="@+id/btnSwap23"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="1"
+                    android:text="جابه‌جایی ۳ ↔ ۴"
+                    android:contentDescription="جابه‌جایی بازیکن جایگاه سه و چهار برای تغییر هم‌تیمی"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <Button
+                android:id="@+id/btnRandomTeams"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:text="تشکیل تیم تصادفی"
+                android:contentDescription="تشکیل تیم‌های تصادفی میان بازیکنان"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/hostSettingsPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:background="#33000000"
+            android:layout_marginBottom="16dp">
+
+            <TextView
+                android:id="@+id/tvJokerModeTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="قانون سوختن جوکرها (تنظیم میزبان):"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="@color/normal_text"
+                android:layout_marginBottom="8dp" />
+
+            <RadioGroup
+                android:id="@+id/rgJokerBurnMode"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <RadioButton
+                    android:id="@+id/rbBurnMode1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="حالت ۱: جوکر سیاه‌وسفید از دست ۱۲ و سرجوکر در دست ۱۳ می‌سوزد"
+                    android:textColor="@color/normal_text"
+                    android:textSize="14sp" />
+
+                <RadioButton
+                    android:id="@+id/rbBurnMode2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="حالت ۲: هر دو در دست ۱۳ می‌سوزند؛ قفل سرجوکر در دست ۱۲ باز می‌شود"
+                    android:textColor="@color/normal_text"
+                    android:textSize="14sp" />
+
+                <RadioButton
+                    android:id="@+id/rbBurnMode3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:checked="true"
+                    android:text="حالت ۳ (پیش‌فرض): هر دو در دست ۱۳ می‌سوزند، بدون باز شدن قفل سرجوکر"
+                    android:textColor="@color/normal_text"
+                    android:textSize="14sp" />
+            </RadioGroup>
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnStartMatch"
+            android:layout_width="match_parent"
+            android:layout_height="60dp"
+            android:text="@string/btn_start"
+            android:contentDescription="آغاز بازی"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+    </LinearLayout>
+</ScrollView>

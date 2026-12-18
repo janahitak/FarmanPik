@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="normal_bg">#124E3B</color>
+    <color name="normal_surface">#1B6B52</color>
+    <color name="normal_text">#FFFFFF</color>
+    <color name="normal_card_bg">#FFFFFF</color>
+    <color name="normal_card_text_black">#111111</color>
+    <color name="normal_card_text_red">#C62828</color>
+
+    <color name="vision_bg">#000000</color>
+    <color name="vision_surface">#1A1A1A</color>
+    <color name="vision_text">#FFFF00</color>
+    <color name="vision_text_secondary">#FFFFFF</color>
+    <color name="vision_card_bg">#121212</color>
+    <color name="vision_border_selected">#FFD600</color>
+
+    <color name="vision_btn_bg">#FFD600</color>
+    <color name="vision_btn_fg">#000000</color>
+    <color name="accent_primary">#00C853</color>
+    <color name="accent_danger">#D50000</color>
+</resources>
