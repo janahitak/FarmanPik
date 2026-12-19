@@ -160,7 +160,7 @@ object LocalHostDiscovery {
                         targets.addAll(collectBroadcastAddresses())
                         for (addr in targets) {
                             try {
-                                activeSocket.send(DatagramPacket(probeBytes, probeBytes.size, addr, DISCOVERY_PORT))
+                                activeSocket?.send(DatagramPacket(probeBytes, probeBytes.size, addr, DISCOVERY_PORT))
                             } catch (_: Exception) {
                             }
                         }
@@ -173,7 +173,7 @@ object LocalHostDiscovery {
                 while (currentCoroutineContext().isActive) {
                     val packet = DatagramPacket(buffer, buffer.size)
                     try {
-                        activeSocket.receive(packet)
+                        activeSocket?.receive(packet)
                         val text = String(packet.data, 0, packet.length, Charsets.UTF_8).trim()
                         val beacon = LobbyProtocol.decodeHostBeacon(text) ?: continue
                         val senderIp = packet.address?.hostAddress ?: continue
