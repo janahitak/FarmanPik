@@ -33,6 +33,7 @@ class HokmGameEngine(
             dealerIndex = dealerIndex,
             rulerIndex = rulerIndex,
             trumpSuit = Suit.SPADES,
+            trumpBidLevel = 0,
             currentTurnPlayer = rulerIndex,
             trickNumber = 1
         )
@@ -92,6 +93,7 @@ class HokmGameEngine(
         if (state.phase != GamePhase.BIDDING) return false
         if (playerIndex != state.round.currentTurnPlayer) return false
         if (bid < 2 || bid > 13) return false
+        if (bid == 13 && state.round.isLawrence) return false
 
         val teamId = playerIndex % 2
         val teammateIndex = (playerIndex + 2) % 4
@@ -104,16 +106,19 @@ class HokmGameEngine(
         state.round.playerBids[playerIndex] = bid
 
         if (bid == 13 || bid == 10) {
-            state.round.bid10Or13Chooser = playerIndex
             state.round.playerBids[teammateIndex] = 0
             state.round.teamBids[teamId] = bid
-            if (bid == 13) {
-                state.round.isLawrence = true
-                state.round.lawrenceTeam = teamId
-                state.statusMessage = "لارنس اعلام شد"
+            if (bid > state.round.trumpBidLevel) {
+                state.round.trumpBidLevel = bid
+                state.round.bid10Or13Chooser = playerIndex
+                if (bid == 13) {
+                    state.round.isLawrence = true
+                    state.round.lawrenceTeam = teamId
+                    state.statusMessage = "لارنس اعلام شد"
+                }
+                state.phase = GamePhase.CHOOSE_TRUMP
+                return true
             }
-            state.phase = GamePhase.CHOOSE_TRUMP
-            return true
         }
 
         recalculateTeamBids()

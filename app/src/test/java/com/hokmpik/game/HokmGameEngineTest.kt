@@ -20,6 +20,15 @@ class HokmGameEngineTest {
     }
 
     @Test
+    fun cardFromIdRoundTripsAll52Cards() {
+        val deck = Card.createStandardDeck()
+        deck.forEach { card ->
+            assertEquals(card, Card.fromId(card.id))
+        }
+        assertNull(Card.fromId("INVALID_CARD"))
+    }
+
+    @Test
     fun relativePlayerNumberingMapsCorrectly() {
         val state = MatchState()
         assertEquals(1, state.getRelativePlayerNumber(viewerIndex = 2, targetIndex = 2))
@@ -60,6 +69,29 @@ class HokmGameEngineTest {
 
         engine.state.teamClearedMandatoryEight[0] = true
         assertFalse(engine.isMandatoryEightRequired(0))
+    }
+
+    @Test
+    fun secondBid10OrDuplicateLawrenceCannotOverwriteExistingTrumpOrLawrence() {
+        val engine = HokmGameEngine(shuffleDeck = { it })
+        engine.setupMatch(listOf("P0", "P1", "P2", "P3"), JokerBurnMode.MODE_3)
+        if (engine.state.phase == GamePhase.CHECK_RULER_SPADES) {
+            engine.resolveRulerNoSpades(false)
+        }
+        assertTrue(engine.submitBid(1, 13))
+        assertEquals(GamePhase.CHOOSE_TRUMP, engine.state.phase)
+        engine.chooseTrump(1, Suit.HEARTS)
+        assertEquals(Suit.HEARTS, engine.state.round.trumpSuit)
+        assertTrue(engine.state.round.isLawrence)
+        assertEquals(1, engine.state.round.lawrenceTeam)
+
+        // Opposing team cannot declare a second Lawrence
+        assertFalse(engine.submitBid(2, 13))
+        // Opposing team bidding 10 must NOT overwrite Lawrence trump suit
+        assertTrue(engine.submitBid(2, 10))
+        assertEquals(Suit.HEARTS, engine.state.round.trumpSuit)
+        assertEquals(1, engine.state.round.lawrenceTeam)
+        assertEquals(GamePhase.PLAYING, engine.state.phase)
     }
 
     @Test
@@ -115,5 +147,50 @@ class HokmGameEngineTest {
         assertEquals(4, decodedStart?.seats?.size)
         assertEquals("میزبان: الف", decodedStart?.seats?.get(0)?.name)
         assertEquals("🦅", decodedStart?.seats?.get(1)?.emoji)
+    }
+
+    @Test
+    fun lobbyProtocolRoundTripsGameActionGameStateAndHostBeacon() {
+        val actionJson = LobbyProtocol.encodeGameAction(LobbyMessage.GameAction("PLAY_CARD", 0, "SPADES_14"))
+        val decodedAction = LobbyProtocol.decode(actionJson) as? LobbyMessage.GameAction
+        assertNotNull(decodedAction)
+        assertEquals("PLAY_CARD", decodedAction?.action)
+        assertEquals("SPADES_14", decodedAction?.strArg)
+
+        val snap = GameStateSnapshot(
+            phase = GamePhase.PLAYING.name,
+            roundNumber = 2,
+            dealerIndex = 1,
+            rulerIndex = 2,
+            trumpSuit = Suit.HEARTS.name,
+            currentTurnPlayer = 3,
+            trickNumber = 5,
+            teamScores = listOf(12, -4),
+            teamBids = listOf(6, 7),
+            teamTricksWon = listOf(2, 2),
+            isLawrence = false,
+            bid10Or13Chooser = -1,
+            winningTeam = -1,
+            lastTrickWinner = 1,
+            lastFoul = "",
+            lastPlayedBy = 2,
+            lastPlayedCardId = "HEARTS_14",
+            lastEventAudio = "",
+            statusMessage = "آغاز بازی دست اول",
+            myHand = listOf("SPADES_14", "JOKER_BW"),
+            currentTrick = listOf(2 to "HEARTS_14")
+        )
+        val stateJson = LobbyProtocol.encodeGameState(snap)
+        val decodedState = LobbyProtocol.decode(stateJson) as? LobbyMessage.GameState
+        assertNotNull(decodedState)
+        assertEquals(snap, decodedState?.snapshot)
+
+        val beaconJson = LobbyProtocol.encodeHostBeacon("میزبان: علی", "👑", 8765, 2, 4)
+        val beacon = LobbyProtocol.decodeHostBeacon(beaconJson)
+        assertNotNull(beacon)
+        assertEquals("میزبان: علی", beacon?.hostName)
+        assertEquals("👑", beacon?.hostEmoji)
+        assertEquals(8765, beacon?.tcpPort)
+        assertEquals(2, beacon?.connectedCount)
     }
 }

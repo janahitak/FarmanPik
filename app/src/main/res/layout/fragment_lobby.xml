@@ -31,6 +31,42 @@
             android:layout_marginBottom="12dp" />
 
         <LinearLayout
+            android:id="@+id/discoveredHostsPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="12dp"
+            android:background="#33000000"
+            android:visibility="gone"
+            android:layout_marginBottom="12dp">
+
+            <TextView
+                android:id="@+id/tvDiscoveryStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="در حال جستجوی خودکار میزبان در هات‌اسپات..."
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:textColor="@color/normal_text"
+                android:layout_marginBottom="8dp" />
+
+            <LinearLayout
+                android:id="@+id/discoveredHostsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+
+            <Button
+                android:id="@+id/btnToggleManualIp"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="8dp"
+                android:text="اتصال دستی با IP (اضطراری)"
+                android:contentDescription="نمایش یا پنهان کردن بخش اتصال دستی با نشانی آی‌پی"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <LinearLayout
             android:id="@+id/clientJoinPanel"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

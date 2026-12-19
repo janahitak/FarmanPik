@@ -9,6 +9,8 @@ import com.hokmpik.game.R
 import com.hokmpik.game.accessibility.VisionModeManager
 import com.hokmpik.game.audio.AudioManager
 import com.hokmpik.game.databinding.ActivityMainBinding
+import com.hokmpik.game.network.LocalGameClient
+import com.hokmpik.game.network.LocalGameServer
 
 interface VisionModeListener {
     fun onVisionModeChanged(isVisionMode: Boolean)
@@ -23,6 +25,9 @@ class MainActivity : AppCompatActivity() {
     lateinit var binding: ActivityMainBinding
     lateinit var visionManager: VisionModeManager
     lateinit var audioManager: AudioManager
+
+    var activeServer: LocalGameServer? = null
+    var activeClient: LocalGameClient? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,6 +56,13 @@ class MainActivity : AppCompatActivity() {
                 navigateTo(HomeFragment(), addToBackStack = false)
             }
         }
+    }
+
+    fun closeNetworkSession() {
+        activeServer?.stop()
+        activeServer = null
+        activeClient?.disconnect()
+        activeClient = null
     }
 
     fun navigateTo(fragment: Fragment, addToBackStack: Boolean = true) {
@@ -87,6 +99,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        closeNetworkSession()
         audioManager.stopAll()
     }
 }

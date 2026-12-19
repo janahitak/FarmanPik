@@ -51,6 +51,40 @@ data class LobbySeat(
     val teamPersianName: String get() = if (teamId == 0) "تیم الف" else "تیم ب"
 }
 
+data class DiscoveredHost(
+    val ip: String,
+    val port: Int,
+    val hostName: String,
+    val hostEmoji: String,
+    val connectedCount: Int,
+    val maxPlayers: Int,
+    val lastSeenMs: Long
+)
+
+data class GameStateSnapshot(
+    val phase: String,
+    val roundNumber: Int,
+    val dealerIndex: Int,
+    val rulerIndex: Int,
+    val trumpSuit: String,
+    val currentTurnPlayer: Int,
+    val trickNumber: Int,
+    val teamScores: List<Int>,
+    val teamBids: List<Int>,
+    val teamTricksWon: List<Int>,
+    val isLawrence: Boolean,
+    val bid10Or13Chooser: Int,
+    val winningTeam: Int,
+    val lastTrickWinner: Int,
+    val lastFoul: String,
+    val lastPlayedBy: Int,
+    val lastPlayedCardId: String,
+    val lastEventAudio: String,
+    val statusMessage: String,
+    val myHand: List<String>,
+    val currentTrick: List<Pair<Int, String>>
+)
+
 data class EmojiAvatar(
     val emoji: String,
     val persianDescription: String
@@ -127,6 +161,7 @@ data class RoundState(
     val dealerIndex: Int = 0,
     val rulerIndex: Int = 1,
     var trumpSuit: Suit = Suit.SPADES,
+    var trumpBidLevel: Int = 0,
     val playerBids: MutableMap<Int, Int> = mutableMapOf(),
     val teamBids: IntArray = intArrayOf(0, 0),
     val teamTricksWon: IntArray = intArrayOf(0, 0),

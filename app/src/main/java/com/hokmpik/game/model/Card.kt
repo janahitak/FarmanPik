@@ -58,6 +58,17 @@ data class Card(
         }
 
     companion object {
+        fun fromId(cardId: String): Card? {
+            if (cardId == "JOKER_BW") return Card(Suit.JOKER, Rank.JOKER_BW)
+            if (cardId == "JOKER_COLOR") return Card(Suit.JOKER, Rank.JOKER_COLOR)
+            val parts = cardId.split("_")
+            if (parts.size != 2) return null
+            val suit = Suit.values().firstOrNull { it.name == parts[0] } ?: return null
+            val rankVal = parts[1].toIntOrNull() ?: return null
+            val rank = Rank.values().firstOrNull { it.value == rankVal } ?: return null
+            return Card(suit, rank)
+        }
+
         fun createStandardDeck(): List<Card> {
             val deck = mutableListOf<Card>()
             val regularRanks = listOf(

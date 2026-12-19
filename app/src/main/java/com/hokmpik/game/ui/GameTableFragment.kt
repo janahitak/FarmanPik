@@ -13,6 +13,8 @@ import com.hokmpik.game.R
 import com.hokmpik.game.databinding.FragmentGameTableBinding
 import com.hokmpik.game.engine.HokmGameEngine
 import com.hokmpik.game.model.*
+import com.hokmpik.game.network.LobbyMessage
+import com.hokmpik.game.network.LobbyProtocol
 
 class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler {
 
@@ -21,6 +23,14 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         private const val ARG_LOCAL_SEAT = "arg_local_seat"
         private const val ARG_PLAYER_NAMES = "arg_player_names"
         private const val ARG_PLAYER_EMOJIS = "arg_player_emojis"
+
+        private const val ACTION_RULER_NO_SPADES = "RULER_NO_SPADES"
+        private const val ACTION_BID = "BID"
+        private const val ACTION_CHOOSE_TRUMP = "CHOOSE_TRUMP"
+        private const val ACTION_RULER_PLAY_DECISION = "RULER_PLAY_DECISION"
+        private const val ACTION_PLAY_CARD = "PLAY_CARD"
+        private const val ACTION_NEW_ROUND = "NEW_ROUND"
+        private const val ACTION_PLAY_AGAIN = "PLAY_AGAIN"
 
         fun newInstance(
             burnModeCode: Int,
@@ -44,6 +54,7 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
     private lateinit var cardAdapter: CardAdapter
     private var selectedCard: Card? = null
     private var localViewerIndex: Int = 0
+    private var isHost: Boolean = true
     private var playerNames: List<String> = listOf("بازیکن ۱", "بازیکن ۲", "بازیکن ۳", "بازیکن ۴")
     private var playerEmojis: List<String> = listOf("🦁", "🦅", "🦊", "🐼")
     private var lastAnnouncedPhase: GamePhase? = null
@@ -59,6 +70,8 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         val burnMode = JokerBurnMode.values().firstOrNull { it.code == modeCode } ?: JokerBurnMode.MODE_3
 
         localViewerIndex = (arguments?.getInt(ARG_LOCAL_SEAT, 0) ?: 0).coerceIn(0, 3)
+        isHost = (localViewerIndex == 0 && activity.activeServer != null) || activity.activeClient == null
+
         val argNames = arguments?.getStringArrayList(ARG_PLAYER_NAMES)
         val argEmojis = arguments?.getStringArrayList(ARG_PLAYER_EMOJIS)
         if (argNames != null && argNames.size == 4) {
@@ -80,7 +93,15 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
             sendSelectedCardIfReady()
         }
 
-        setupMatchWithProfiles(burnMode)
+        if (isHost) {
+            setupMatchWithProfiles(burnMode)
+            attachHostNetwork(activity)
+            broadcastCurrentState(activity)
+        } else {
+            initGuestPlayerShell(burnMode)
+            attachGuestNetwork(activity)
+        }
+
         renderGameState()
         onVisionModeChanged(activity.visionManager.isVisionMode)
     }
@@ -90,6 +111,298 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         engine.state.players.forEachIndexed { idx, p ->
             p.emoji = playerEmojis.getOrElse(idx) { PlayerProfile.DEFAULT_EMOJI }
         }
+    }
+
+    private fun initGuestPlayerShell(burnMode: JokerBurnMode) {
+        engine.state.jokerBurnMode = burnMode
+        engine.state.players.clear()
+        playerNames.forEachIndexed { idx, name ->
+            engine.state.players.add(
+                Player(
+                    index = idx,
+                    name = name,
+                    emoji = playerEmojis.getOrElse(idx) { PlayerProfile.DEFAULT_EMOJI }
+                )
+            )
+        }
+        engine.state.statusMessage = "در حال همگام‌سازی میز با میزبان..."
+    }
+
+    private fun attachHostNetwork(activity: MainActivity) {
+        activity.activeServer?.onGameActionReceived = { seatIndex, action ->
+            if (_binding != null && isAdded) {
+                handleAuthoritativeAction(activity, seatIndex, action)
+            }
+        }
+    }
+
+    private fun attachGuestNetwork(activity: MainActivity) {
+        val client = activity.activeClient ?: return
+        client.onMessageReceived = { msg ->
+            if (_binding != null && isAdded && msg is LobbyMessage.GameState) {
+                applyRemoteGameState(activity, msg.snapshot)
+            }
+        }
+        client.onError = { err ->
+            if (_binding != null && isAdded) {
+                engine.state.statusMessage = "خطای شبکه: $err"
+                renderGameState()
+            }
+        }
+        client.lastGameState?.let { buffered ->
+            applyRemoteGameState(activity, buffered.snapshot)
+        }
+    }
+
+    private fun handleAuthoritativeAction(
+        activity: MainActivity,
+        actorSeat: Int,
+        action: LobbyMessage.GameAction
+    ) {
+        val state = engine.state
+        var lastPlayedBy = -1
+        var lastPlayedCardId = ""
+        var lastEventAudio = ""
+        var stateChanged = false
+
+        when (action.action) {
+            ACTION_RULER_NO_SPADES -> {
+                if (state.phase == GamePhase.CHECK_RULER_SPADES && actorSeat == state.round.rulerIndex) {
+                    val cancel = action.intArg == 1
+                    engine.resolveRulerNoSpades(cancelRound = cancel)
+                    if (cancel) lastEventAudio = "evt_round_cancelled.mp3"
+                    stateChanged = true
+                }
+            }
+            ACTION_BID -> {
+                if (state.phase == GamePhase.BIDDING && actorSeat == state.round.currentTurnPlayer) {
+                    val ok = engine.submitBid(actorSeat, action.intArg)
+                    if (ok) {
+                        if (action.intArg == 13) lastEventAudio = "evt_lawrence.mp3"
+                        stateChanged = true
+                    } else {
+                        state.statusMessage = if (action.intArg == 13 && state.round.isLawrence) {
+                            "لارنس قبلاً در این دور اعلام شده است."
+                        } else {
+                            "امتیاز تیم ۴۰ به بالاست؛ جمع خوانده تیم باید حداقل ۸ باشد!"
+                        }
+                        if (actorSeat == localViewerIndex) {
+                            binding.tvStatusBanner.announceForAccessibility(state.statusMessage)
+                        }
+                        stateChanged = true
+                    }
+                }
+            }
+            ACTION_CHOOSE_TRUMP -> {
+                if (state.phase == GamePhase.CHOOSE_TRUMP && actorSeat == state.round.bid10Or13Chooser) {
+                    val suit = Suit.values().firstOrNull { it.name == action.strArg && it != Suit.JOKER }
+                    if (suit != null) {
+                        engine.chooseTrump(actorSeat, suit)
+                        lastEventAudio = "trump_${suit.audioKey}.mp3"
+                        stateChanged = true
+                    }
+                }
+            }
+            ACTION_RULER_PLAY_DECISION -> {
+                if (state.phase == GamePhase.RULER_PLAY_DECISION && actorSeat == state.round.rulerIndex) {
+                    val playRound = action.intArg == 1
+                    engine.resolveRulerPlayDecision(playRound = playRound)
+                    if (!playRound) lastEventAudio = "evt_round_skipped.mp3"
+                    stateChanged = true
+                }
+            }
+            ACTION_PLAY_CARD -> {
+                if (state.phase == GamePhase.PLAYING && actorSeat == state.round.currentTurnPlayer) {
+                    val card = engine.state.players[actorSeat].hand.firstOrNull { it.id == action.strArg }
+                    if (card != null) {
+                        val foul = engine.playCard(actorSeat, card)
+                        if (actorSeat == localViewerIndex) {
+                            selectedCard = null
+                        }
+                        lastPlayedBy = actorSeat
+                        lastPlayedCardId = card.id
+                        if (foul != null) {
+                            lastEventAudio = foul.audioFileName
+                        }
+                        stateChanged = true
+                    }
+                }
+            }
+            ACTION_NEW_ROUND -> {
+                if (state.phase == GamePhase.SCORING && actorSeat == 0) {
+                    engine.startNewRound()
+                    lastEventAudio = "act_new_round.mp3"
+                    stateChanged = true
+                }
+            }
+            ACTION_PLAY_AGAIN -> {
+                if (state.phase == GamePhase.GAME_OVER && actorSeat == 0) {
+                    setupMatchWithProfiles(engine.state.jokerBurnMode)
+                    lastEventAudio = "act_new_round.mp3"
+                    stateChanged = true
+                }
+            }
+        }
+
+        if (stateChanged) {
+            announceTransitionAudio(
+                activity = activity,
+                lastPlayedBy = lastPlayedBy,
+                lastPlayedCardId = lastPlayedCardId,
+                lastEventAudio = lastEventAudio
+            )
+            broadcastCurrentState(
+                activity = activity,
+                lastPlayedBy = lastPlayedBy,
+                lastPlayedCardId = lastPlayedCardId,
+                lastEventAudio = lastEventAudio
+            )
+            renderGameState()
+        }
+    }
+
+    private fun broadcastCurrentState(
+        activity: MainActivity,
+        lastPlayedBy: Int = -1,
+        lastPlayedCardId: String = "",
+        lastEventAudio: String = ""
+    ) {
+        val server = activity.activeServer ?: return
+        val state = engine.state
+        val round = state.round
+        val trickPairs = round.currentTrick.map { it.playerIndex to it.card.id }
+        val scores = listOf(state.teamScores[0], state.teamScores[1])
+        val bids = listOf(round.teamBids[0], round.teamBids[1])
+        val tricks = listOf(round.teamTricksWon[0], round.teamTricksWon[1])
+
+        server.broadcastGameState { seat ->
+            val seatHandIds = state.players.getOrNull(seat)?.hand?.map { it.id } ?: emptyList()
+            val snapshot = GameStateSnapshot(
+                phase = state.phase.name,
+                roundNumber = round.roundNumber,
+                dealerIndex = round.dealerIndex,
+                rulerIndex = round.rulerIndex,
+                trumpSuit = round.trumpSuit.name,
+                currentTurnPlayer = round.currentTurnPlayer,
+                trickNumber = round.trickNumber,
+                teamScores = scores,
+                teamBids = bids,
+                teamTricksWon = tricks,
+                isLawrence = round.isLawrence,
+                bid10Or13Chooser = round.bid10Or13Chooser ?: -1,
+                winningTeam = state.winningTeam ?: -1,
+                lastTrickWinner = round.lastTrickWinner ?: -1,
+                lastFoul = round.lastFoul?.name.orEmpty(),
+                lastPlayedBy = lastPlayedBy,
+                lastPlayedCardId = lastPlayedCardId,
+                lastEventAudio = lastEventAudio,
+                statusMessage = state.statusMessage,
+                myHand = seatHandIds,
+                currentTrick = trickPairs
+            )
+            LobbyProtocol.encodeGameState(snapshot)
+        }
+    }
+
+    private fun applyRemoteGameState(activity: MainActivity, snapshot: GameStateSnapshot) {
+        val state = engine.state
+        state.phase = GamePhase.values().firstOrNull { it.name == snapshot.phase } ?: GamePhase.LOBBY
+        state.teamScores[0] = snapshot.teamScores.getOrElse(0) { 0 }
+        state.teamScores[1] = snapshot.teamScores.getOrElse(1) { 0 }
+        state.winningTeam = if (snapshot.winningTeam in 0..1) snapshot.winningTeam else null
+        state.statusMessage = snapshot.statusMessage
+
+        val trump = Suit.values().firstOrNull { it.name == snapshot.trumpSuit } ?: Suit.SPADES
+        val foul = FoulType.values().firstOrNull { it.name == snapshot.lastFoul }
+        val trickCards = snapshot.currentTrick.mapNotNull { (pIdx, cId) ->
+            Card.fromId(cId)?.let { TrickCard(pIdx, it) }
+        }.toMutableList()
+
+        state.round = RoundState(
+            roundNumber = snapshot.roundNumber,
+            dealerIndex = snapshot.dealerIndex,
+            rulerIndex = snapshot.rulerIndex,
+            trumpSuit = trump,
+            teamBids = intArrayOf(
+                snapshot.teamBids.getOrElse(0) { 0 },
+                snapshot.teamBids.getOrElse(1) { 0 }
+            ),
+            teamTricksWon = intArrayOf(
+                snapshot.teamTricksWon.getOrElse(0) { 0 },
+                snapshot.teamTricksWon.getOrElse(1) { 0 }
+            ),
+            isLawrence = snapshot.isLawrence,
+            bid10Or13Chooser = if (snapshot.bid10Or13Chooser in 0..3) snapshot.bid10Or13Chooser else null,
+            currentTurnPlayer = snapshot.currentTurnPlayer,
+            trickNumber = snapshot.trickNumber,
+            currentTrick = trickCards,
+            lastFoul = foul,
+            lastTrickWinner = if (snapshot.lastTrickWinner in 0..3) snapshot.lastTrickWinner else null
+        )
+
+        val myPlayer = state.players.getOrNull(localViewerIndex)
+        if (myPlayer != null) {
+            myPlayer.hand.clear()
+            snapshot.myHand.mapNotNull { Card.fromId(it) }.forEach { myPlayer.hand.add(it) }
+            if (selectedCard != null && myPlayer.hand.none { it.id == selectedCard?.id }) {
+                selectedCard = null
+            }
+        }
+
+        announceTransitionAudio(
+            activity = activity,
+            lastPlayedBy = snapshot.lastPlayedBy,
+            lastPlayedCardId = snapshot.lastPlayedCardId,
+            lastEventAudio = snapshot.lastEventAudio
+        )
+        renderGameState()
+    }
+
+    private fun announceTransitionAudio(
+        activity: MainActivity,
+        lastPlayedBy: Int,
+        lastPlayedCardId: String,
+        lastEventAudio: String
+    ) {
+        if (!activity.visionManager.isVisionMode) return
+
+        val clips = mutableListOf<String>()
+        if (lastPlayedBy in 0..3 && lastPlayedCardId.isNotEmpty()) {
+            val playedCard = Card.fromId(lastPlayedCardId)
+            if (lastEventAudio.startsWith("foul_")) {
+                clips.add(lastEventAudio)
+            } else if (playedCard != null) {
+                clips.add(relativePlayerAudioFile(lastPlayedBy))
+                clips.add(playedCard.audioFileName)
+                clips.add("act_played.mp3")
+                val winner = engine.state.round.lastTrickWinner
+                if (winner != null && engine.state.round.currentTrick.isEmpty()) {
+                    clips.add(
+                        if (winner % 2 == localViewerIndex % 2) "act_win_my_team.mp3" else "act_win_opp_team.mp3"
+                    )
+                }
+            }
+        } else if (lastEventAudio.isNotEmpty()) {
+            clips.add(lastEventAudio)
+        }
+
+        if (clips.isNotEmpty()) {
+            activity.audioManager.playSequence(*clips.toTypedArray())
+        }
+    }
+
+    private fun dispatchLocalAction(activity: MainActivity, action: LobbyMessage.GameAction) {
+        if (isHost) {
+            handleAuthoritativeAction(activity, localViewerIndex, action)
+        } else {
+            activity.activeClient?.sendGameAction(action)
+        }
+    }
+
+    private fun showMandatoryEightWarning() {
+        val msg = "امتیاز تیم ۴۰ به بالاست؛ جمع خوانده تیم باید حداقل ۸ باشد!"
+        binding.tvStatusBanner.text = msg
+        binding.tvStatusBanner.announceForAccessibility(msg)
     }
 
     private fun formatPlayerDisplay(targetIndex: Int): String {
@@ -136,38 +449,13 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         val card = selectedCard ?: return
         val state = engine.state
         if (state.phase != GamePhase.PLAYING) return
+        if (state.round.currentTurnPlayer != localViewerIndex) return
 
-        val currentPlayer = state.round.currentTurnPlayer
-        if (currentPlayer != localViewerIndex) return
-
-        val foul = engine.playCard(currentPlayer, card)
-        selectedCard = null
-
-        if (activity.visionManager.isVisionMode) {
-            if (foul != null) {
-                activity.audioManager.playSequence(foul.audioFileName)
-            } else {
-                activity.audioManager.playSequence(
-                    relativePlayerAudioFile(currentPlayer),
-                    card.audioFileName,
-                    "act_played.mp3"
-                )
-                announceTrickWinnerIfFinished()
-            }
-        }
-        renderGameState()
-    }
-
-    private fun announceTrickWinnerIfFinished() {
-        val activity = requireActivity() as MainActivity
-        val winner = engine.state.round.lastTrickWinner ?: return
-        if (engine.state.round.currentTrick.isEmpty()) {
-            val audio = if (winner % 2 == localViewerIndex % 2) "act_win_my_team.mp3" else "act_win_opp_team.mp3"
-            activity.audioManager.playSequence(audio)
-        }
+        dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_PLAY_CARD, strArg = card.id))
     }
 
     private fun renderGameState() {
+        if (_binding == null || !isAdded) return
         val activity = requireActivity() as MainActivity
         val state = engine.state
         val round = state.round
@@ -214,79 +502,117 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
 
         when (engine.state.phase) {
             GamePhase.CHECK_RULER_SPADES -> {
-                panel.visibility = View.VISIBLE
-                addActionButton(panel, getString(R.string.btn_cancel_round), "btn_cancel_round.mp3") {
-                    engine.resolveRulerNoSpades(cancelRound = true)
-                    if (activity.visionManager.isVisionMode) activity.audioManager.playSequence("evt_round_cancelled.mp3")
-                    renderGameState()
-                }
-                addActionButton(panel, "ادامهٔ دور", "btn_play_yes.mp3") {
-                    engine.resolveRulerNoSpades(cancelRound = false)
-                    renderGameState()
+                if (engine.state.round.rulerIndex == localViewerIndex) {
+                    panel.visibility = View.VISIBLE
+                    addActionButton(panel, getString(R.string.btn_cancel_round), "btn_cancel_round.mp3") {
+                        dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_RULER_NO_SPADES, intArg = 1))
+                    }
+                    addActionButton(panel, "ادامهٔ دور", "btn_play_yes.mp3") {
+                        dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_RULER_NO_SPADES, intArg = 0))
+                    }
+                } else {
+                    panel.visibility = View.GONE
                 }
             }
             GamePhase.BIDDING -> {
-                panel.visibility = View.VISIBLE
                 val currentBidder = engine.state.round.currentTurnPlayer
-                binding.tvStatusBanner.text = "نوبت خواندن دست: ${formatPlayerDisplay(currentBidder)}"
-                val rows = listOf((2..7).toList(), (8..13).toList())
-                rows.forEach { bidRow ->
-                    val row = LinearLayout(requireContext()).apply { orientation = LinearLayout.HORIZONTAL }
-                    bidRow.forEach { bidVal ->
-                        val btn = Button(requireContext()).apply {
-                            text = bidVal.toString()
-                            minWidth = 0
-                            minimumWidth = 0
-                            setPadding(14, 8, 14, 8)
-                        }
-                        activity.visionManager.bindAccessibleButton(btn, activity.audioManager, "num_$bidVal.mp3") {
-                            if (engine.submitBid(currentBidder, bidVal)) {
-                                if (bidVal == 13 && activity.visionManager.isVisionMode) {
-                                    activity.audioManager.playSequence("evt_lawrence.mp3")
-                                }
-                                renderGameState()
+                val currentStatus = engine.state.statusMessage
+                val isBidWarning = currentStatus.contains("حداقل ۸") || currentStatus.contains("قبلاً")
+                binding.tvStatusBanner.text = if (isBidWarning) {
+                    "نوبت خواندن دست: ${formatPlayerDisplay(currentBidder)}\n$currentStatus"
+                } else {
+                    "نوبت خواندن دست: ${formatPlayerDisplay(currentBidder)}"
+                }
+                if (currentBidder == localViewerIndex) {
+                    panel.visibility = View.VISIBLE
+                    val density = resources.displayMetrics.density
+                    val minHeightPx = (48 * density).toInt()
+                    val marginPx = (3 * density).toInt()
+                    val rows = listOf((2..5).toList(), (6..9).toList(), (10..13).toList())
+                    rows.forEach { bidRow ->
+                        val row = LinearLayout(requireContext()).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT,
+                                LinearLayout.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                bottomMargin = marginPx
                             }
                         }
-                        row.addView(btn)
+                        bidRow.forEach { bidVal ->
+                            val btn = Button(requireContext()).apply {
+                                text = bidVal.toString()
+                                contentDescription = "خواندن $bidVal دست"
+                                textSize = 15f
+                                minimumHeight = minHeightPx
+                                layoutParams = LinearLayout.LayoutParams(0, minHeightPx, 1f).apply {
+                                    marginStart = marginPx
+                                    marginEnd = marginPx
+                                }
+                            }
+                            activity.visionManager.bindAccessibleButton(btn, activity.audioManager, "num_$bidVal.mp3") {
+                                if (!isHost) {
+                                    val myTeam = localViewerIndex % 2
+                                    val myScore = engine.state.teamScores[myTeam]
+                                    if (myScore >= 40 && bidVal == 13 && engine.state.round.isLawrence) {
+                                        return@bindAccessibleButton
+                                    }
+                                }
+                                dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_BID, intArg = bidVal))
+                            }
+                            row.addView(btn)
+                        }
+                        panel.addView(row)
                     }
-                    panel.addView(row)
+                } else {
+                    panel.visibility = View.GONE
                 }
             }
             GamePhase.CHOOSE_TRUMP -> {
-                panel.visibility = View.VISIBLE
-                val chooser = engine.state.round.bid10Or13Chooser ?: 0
-                listOf(Suit.SPADES, Suit.HEARTS, Suit.DIAMONDS, Suit.CLUBS).forEach { suit ->
-                    addActionButton(panel, "حکم ${suit.persianName}", "trump_${suit.audioKey}.mp3") {
-                        engine.chooseTrump(chooser, suit)
-                        renderGameState()
+                val chooser = engine.state.round.bid10Or13Chooser ?: -1
+                if (chooser == localViewerIndex) {
+                    panel.visibility = View.VISIBLE
+                    listOf(Suit.SPADES, Suit.HEARTS, Suit.DIAMONDS, Suit.CLUBS).forEach { suit ->
+                        addActionButton(panel, "حکم ${suit.persianName}", "trump_${suit.audioKey}.mp3") {
+                            dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_CHOOSE_TRUMP, strArg = suit.name))
+                        }
                     }
+                } else {
+                    panel.visibility = View.GONE
+                    binding.tvStatusBanner.text = "در انتظار انتخاب حکم توسط ${formatPlayerDisplay(chooser.coerceIn(0, 3))}"
                 }
             }
             GamePhase.RULER_PLAY_DECISION -> {
-                panel.visibility = View.VISIBLE
-                addActionButton(panel, getString(R.string.btn_play_yes), "btn_play_yes.mp3") {
-                    engine.resolveRulerPlayDecision(playRound = true)
-                    renderGameState()
-                }
-                addActionButton(panel, getString(R.string.btn_play_no), "btn_play_no.mp3") {
-                    engine.resolveRulerPlayDecision(playRound = false)
-                    if (activity.visionManager.isVisionMode) activity.audioManager.playSequence("evt_round_skipped.mp3")
-                    renderGameState()
+                if (engine.state.round.rulerIndex == localViewerIndex) {
+                    panel.visibility = View.VISIBLE
+                    addActionButton(panel, getString(R.string.btn_play_yes), "btn_play_yes.mp3") {
+                        dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_RULER_PLAY_DECISION, intArg = 1))
+                    }
+                    addActionButton(panel, getString(R.string.btn_play_no), "btn_play_no.mp3") {
+                        dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_RULER_PLAY_DECISION, intArg = 0))
+                    }
+                } else {
+                    panel.visibility = View.GONE
                 }
             }
             GamePhase.SCORING -> {
-                panel.visibility = View.VISIBLE
-                addActionButton(panel, "شروع دور تازه", "act_new_round.mp3") {
-                    engine.startNewRound()
-                    if (activity.visionManager.isVisionMode) activity.audioManager.playSequence("act_new_round.mp3")
-                    renderGameState()
+                if (isHost) {
+                    panel.visibility = View.VISIBLE
+                    addActionButton(panel, "شروع دور تازه", "act_new_round.mp3") {
+                        dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_NEW_ROUND))
+                    }
+                } else {
+                    panel.visibility = View.GONE
                 }
             }
             GamePhase.GAME_OVER -> {
-                panel.visibility = View.VISIBLE
-                addActionButton(panel, getString(R.string.btn_play_again), "btn_start.mp3") {
-                    setupMatchWithProfiles(engine.state.jokerBurnMode)
-                    renderGameState()
+                if (isHost) {
+                    panel.visibility = View.VISIBLE
+                    addActionButton(panel, getString(R.string.btn_play_again), "btn_start.mp3") {
+                        dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_PLAY_AGAIN))
+                    }
+                } else {
+                    panel.visibility = View.GONE
                 }
             }
             else -> {
@@ -312,6 +638,7 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
     }
 
     override fun onVisionModeChanged(isVisionMode: Boolean) {
+        if (_binding == null || !isAdded) return
         val textColor = ContextCompat.getColor(
             requireContext(),
             if (isVisionMode) R.color.vision_text else R.color.normal_text
@@ -327,6 +654,10 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
 
     override fun onDestroyView() {
         super.onDestroyView()
+        (activity as? MainActivity)?.let { act ->
+            act.activeServer?.onGameActionReceived = null
+            act.activeClient?.detachListeners()
+        }
         _binding = null
     }
 }

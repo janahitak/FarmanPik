@@ -9,10 +9,14 @@ import java.net.Socket
 
 class LocalGameClient(
     private val profile: PlayerProfile,
-    private val onConnected: () -> Unit,
-    private val onMessageReceived: (LobbyMessage) -> Unit,
-    private val onError: (String) -> Unit
+    @Volatile var onConnected: (() -> Unit)? = null,
+    @Volatile var onMessageReceived: ((LobbyMessage) -> Unit)? = null,
+    @Volatile var onError: ((String) -> Unit)? = null
 ) {
+    @Volatile
+    var lastGameState: LobbyMessage.GameState? = null
+        private set
+
     private var socket: Socket? = null
     private var writer: PrintWriter? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -26,20 +30,23 @@ class LocalGameClient(
                 writer = out
 
                 out.println(LobbyProtocol.encodeHello(profile.name, profile.emoji))
-                withContext(Dispatchers.Main) { onConnected() }
+                withContext(Dispatchers.Main) { onConnected?.invoke() }
 
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                 var line: String? = null
                 while (isActive && reader.readLine().also { line = it } != null) {
                     val decoded = LobbyProtocol.decode(line ?: continue) ?: continue
-                    withContext(Dispatchers.Main) { onMessageReceived(decoded) }
+                    if (decoded is LobbyMessage.GameState) {
+                        lastGameState = decoded
+                    }
+                    withContext(Dispatchers.Main) { onMessageReceived?.invoke(decoded) }
                 }
                 if (isActive) {
-                    withContext(Dispatchers.Main) { onError("اتصال با میزبان قطع شد.") }
+                    withContext(Dispatchers.Main) { onError?.invoke("اتصال با میزبان قطع شد.") }
                 }
             } catch (e: Exception) {
                 if (isActive) {
-                    withContext(Dispatchers.Main) { onError(e.message ?: "خطا در اتصال به میزبان") }
+                    withContext(Dispatchers.Main) { onError?.invoke(e.message ?: "خطا در اتصال به میزبان") }
                 }
             }
         }
@@ -54,7 +61,19 @@ class LocalGameClient(
         }
     }
 
+    fun sendGameAction(action: LobbyMessage.GameAction) {
+        send(LobbyProtocol.encodeGameAction(action))
+    }
+
+    fun detachListeners() {
+        onConnected = null
+        onMessageReceived = null
+        onError = null
+    }
+
     fun disconnect() {
+        detachListeners()
+        lastGameState = null
         scope.cancel()
         try {
             socket?.close()

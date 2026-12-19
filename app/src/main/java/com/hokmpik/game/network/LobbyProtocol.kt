@@ -1,5 +1,6 @@
 package com.hokmpik.game.network
 
+import com.hokmpik.game.model.GameStateSnapshot
 import com.hokmpik.game.model.LobbySeat
 import com.hokmpik.game.model.PlayerProfile
 
@@ -7,14 +8,26 @@ sealed class LobbyMessage {
     data class Hello(val name: String, val emoji: String) : LobbyMessage()
     data class LobbyState(val yourSeat: Int, val burnMode: Int, val seats: List<LobbySeat>) : LobbyMessage()
     data class StartMatch(val yourSeat: Int, val burnMode: Int, val seats: List<LobbySeat>) : LobbyMessage()
+    data class GameAction(val action: String, val intArg: Int = 0, val strArg: String = "") : LobbyMessage()
+    data class GameState(val snapshot: GameStateSnapshot) : LobbyMessage()
 }
 
+data class HostBeaconPayload(
+    val hostName: String,
+    val hostEmoji: String,
+    val tcpPort: Int,
+    val connectedCount: Int,
+    val maxPlayers: Int
+)
+
 /**
- * Pure-Kotlin JSON line protocol for local TCP communication (v0.0.3).
+ * Pure-Kotlin JSON line protocol for local TCP communication & UDP hotspot discovery (v0.0.5).
  * Safely handles special characters (:, ,, ", \, newlines), Persian text, and multi-codepoint emojis
  * with zero external dependencies and full JUnit compatibility.
  */
 object LobbyProtocol {
+
+    const val DISCOVERY_PROBE = "DISCOVER_FARMANPIK"
 
     fun encodeHello(name: String, emoji: String): String {
         val safeName = PlayerProfile.sanitizeName(name)
@@ -28,6 +41,51 @@ object LobbyProtocol {
 
     fun encodeStartMatch(yourSeat: Int, burnMode: Int, seats: List<LobbySeat>): String {
         return """{"type":"START","yourSeat":$yourSeat,"burnMode":$burnMode,"seats":[${encodeSeats(seats)}]}"""
+    }
+
+    fun encodeGameAction(action: LobbyMessage.GameAction): String {
+        return """{"type":"GAME_ACTION","action":"${escapeJson(action.action)}","intArg":${action.intArg},"strArg":"${escapeJson(action.strArg)}"}"""
+    }
+
+    fun encodeGameState(snapshot: GameStateSnapshot): String {
+        val scoresJson = snapshot.teamScores.joinToString(",")
+        val bidsJson = snapshot.teamBids.joinToString(",")
+        val tricksJson = snapshot.teamTricksWon.joinToString(",")
+        val handJson = snapshot.myHand.joinToString(",") { "\"${escapeJson(it)}\"" }
+        val trickJson = snapshot.currentTrick.joinToString(",") { (playerIdx, cardId) ->
+            """{"p":$playerIdx,"c":"${escapeJson(cardId)}"}"""
+        }
+        return """{"type":"GAME_STATE","phase":"${escapeJson(snapshot.phase)}","roundNumber":${snapshot.roundNumber},"dealerIndex":${snapshot.dealerIndex},"rulerIndex":${snapshot.rulerIndex},"trumpSuit":"${escapeJson(snapshot.trumpSuit)}","currentTurnPlayer":${snapshot.currentTurnPlayer},"trickNumber":${snapshot.trickNumber},"teamScores":[$scoresJson],"teamBids":[$bidsJson],"teamTricksWon":[$tricksJson],"isLawrence":${snapshot.isLawrence},"bid10Or13Chooser":${snapshot.bid10Or13Chooser},"winningTeam":${snapshot.winningTeam},"lastTrickWinner":${snapshot.lastTrickWinner},"lastFoul":"${escapeJson(snapshot.lastFoul)}","lastPlayedBy":${snapshot.lastPlayedBy},"lastPlayedCardId":"${escapeJson(snapshot.lastPlayedCardId)}","lastEventAudio":"${escapeJson(snapshot.lastEventAudio)}","statusMessage":"${escapeJson(snapshot.statusMessage)}","myHand":[$handJson],"currentTrick":[$trickJson]}"""
+    }
+
+    fun encodeHostBeacon(
+        hostName: String,
+        hostEmoji: String,
+        tcpPort: Int,
+        connectedCount: Int,
+        maxPlayers: Int = 4
+    ): String {
+        val safeName = PlayerProfile.sanitizeName(hostName)
+        val safeEmoji = PlayerProfile.sanitizeEmoji(hostEmoji)
+        return """{"type":"HOST_BEACON","hostName":"${escapeJson(safeName)}","hostEmoji":"${escapeJson(safeEmoji)}","tcpPort":$tcpPort,"connected":$connectedCount,"maxPlayers":$maxPlayers}"""
+    }
+
+    fun decodeHostBeacon(rawLine: String): HostBeaconPayload? {
+        val line = rawLine.trim()
+        if (line.isEmpty()) return null
+        return try {
+            val obj = parseJsonObject(line) ?: return null
+            if (obj["type"] as? String != "HOST_BEACON") return null
+            HostBeaconPayload(
+                hostName = PlayerProfile.sanitizeName(obj["hostName"] as? String, "میزبان"),
+                hostEmoji = PlayerProfile.sanitizeEmoji(obj["hostEmoji"] as? String),
+                tcpPort = (obj["tcpPort"] as? Number)?.toInt() ?: 8765,
+                connectedCount = (obj["connected"] as? Number)?.toInt()?.coerceIn(1, 4) ?: 1,
+                maxPlayers = (obj["maxPlayers"] as? Number)?.toInt()?.coerceIn(2, 4) ?: 4
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun encodeSeats(seats: List<LobbySeat>): String {
@@ -63,11 +121,59 @@ object LobbyProtocol {
                     burnMode = (obj["burnMode"] as? Number)?.toInt() ?: 3,
                     seats = parseSeats(obj["seats"])
                 )
+                "GAME_ACTION" -> LobbyMessage.GameAction(
+                    action = (obj["action"] as? String).orEmpty(),
+                    intArg = (obj["intArg"] as? Number)?.toInt() ?: 0,
+                    strArg = (obj["strArg"] as? String).orEmpty()
+                )
+                "GAME_STATE" -> LobbyMessage.GameState(
+                    snapshot = parseGameStateSnapshot(obj)
+                )
                 else -> null
             }
         } catch (_: Exception) {
             null
         }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun parseGameStateSnapshot(obj: Map<String, Any?>): GameStateSnapshot {
+        fun parseIntPair(raw: Any?): List<Int> {
+            val list = (raw as? List<Any?>)?.mapNotNull { (it as? Number)?.toInt() } ?: emptyList()
+            return if (list.size >= 2) list.take(2) else listOf(0, 0)
+        }
+
+        val myHand = (obj["myHand"] as? List<Any?>)?.mapNotNull { it as? String } ?: emptyList()
+        val trickRaw = obj["currentTrick"] as? List<Map<String, Any?>> ?: emptyList()
+        val trick = trickRaw.mapNotNull { item ->
+            val p = (item["p"] as? Number)?.toInt() ?: return@mapNotNull null
+            val c = item["c"] as? String ?: return@mapNotNull null
+            p to c
+        }
+
+        return GameStateSnapshot(
+            phase = (obj["phase"] as? String) ?: "LOBBY",
+            roundNumber = (obj["roundNumber"] as? Number)?.toInt() ?: 1,
+            dealerIndex = (obj["dealerIndex"] as? Number)?.toInt() ?: 0,
+            rulerIndex = (obj["rulerIndex"] as? Number)?.toInt() ?: 1,
+            trumpSuit = (obj["trumpSuit"] as? String) ?: "SPADES",
+            currentTurnPlayer = (obj["currentTurnPlayer"] as? Number)?.toInt() ?: 0,
+            trickNumber = (obj["trickNumber"] as? Number)?.toInt() ?: 1,
+            teamScores = parseIntPair(obj["teamScores"]),
+            teamBids = parseIntPair(obj["teamBids"]),
+            teamTricksWon = parseIntPair(obj["teamTricksWon"]),
+            isLawrence = obj["isLawrence"] as? Boolean ?: false,
+            bid10Or13Chooser = (obj["bid10Or13Chooser"] as? Number)?.toInt() ?: -1,
+            winningTeam = (obj["winningTeam"] as? Number)?.toInt() ?: -1,
+            lastTrickWinner = (obj["lastTrickWinner"] as? Number)?.toInt() ?: -1,
+            lastFoul = (obj["lastFoul"] as? String).orEmpty(),
+            lastPlayedBy = (obj["lastPlayedBy"] as? Number)?.toInt() ?: -1,
+            lastPlayedCardId = (obj["lastPlayedCardId"] as? String).orEmpty(),
+            lastEventAudio = (obj["lastEventAudio"] as? String).orEmpty(),
+            statusMessage = (obj["statusMessage"] as? String).orEmpty(),
+            myHand = myHand,
+            currentTrick = trick
+        )
     }
 
     @Suppress("UNCHECKED_CAST")
