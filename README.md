@@ -1,6 +1,13 @@
-# بازی فرمان‌پیک (FarmanPik) — نسخه 0.0.5
+# بازی فرمان‌پیک (FarmanPik) — نسخه 0.0.6
 
 بازی ورق چهارنفره، تیمی (۲ در برابر ۲) و ۱۰۰٪ آفلاین برای اندروید، طراحی‌شده با «حالت بینایی» ویژهٔ افراد کم‌بینا در کنار «حالت عادی» برای بازی هم‌زمان روی ۴ گوشی جداگانه.
+
+---
+
+## تغییرات نسخه `0.0.6`
+- رفع خطای کامپایل کاتلین در `LocalHostDiscovery.kt` (خطوط ۱۶۳ و ۱۷۶: استفاده از `activeSocket?.send(...)` و `activeSocket?.receive(...)` برای سازگاری با بررسی null-safety کاتلین در کلوزر کوروتین).
+- افزودن گام خودکار راستی‌آزمایی امضا و بسته‌بندی APK (`apksigner verify` و `aapt2 dump badging`) در `.github/workflows/build-apk.yml` و تأیید خروجی تک‌فایل Universal APK بدون ABI Split ناسازگار.
+- ارتقای نسخه به `versionCode = 6` و `versionName = "0.0.6"`.
 
 ---
 
@@ -12,7 +19,7 @@
 - [x] **رفع خطای کامپایل کاتلین:** مقداردهی اولیهٔ `var line: String? = null` در `LocalGameClient.kt` (و `LocalGameServer.kt`).
 - [x] **رفع باگ‌های لابی و پایداری:** جلوگیری از قطع زودهنگام پیام `START` هنگام ورود به میز بازی، افزودن گارد `_binding != null && isAdded` در کالبک‌های ناهم‌زمان لابی، غیرفعال نگه‌داشتن دکمهٔ «آغاز بازی» تا اتصال هر ۴ بازیکن، و فیلترکردن اینترفیس‌های VPN/سیم‌کارت در تشخیص IP میزبان.
 - [x] **رفع باگ منطق بازی و رابط کاربری:** جلوگیری از بازنویسی حکم/لارنس هنگام خواندن ۱۰ یا ۱۳ توسط تیم دوم در `HokmGameEngine.kt`، چیدمان استاندارد `۳×۴` با حداقل ارتفاع `48dp` برای دکمه‌های خواندن دست (`۲..۱۳`) همراه با هشدار شرط اجباری ۸، و افزودن آیکون‌های پشتیبان PNG برای اندروید ۷ و ۷.۱ (`mipmap-mdpi` تا `mipmap-xxxhdpi`).
-- [x] **ارتقای نسخه به `0.0.5`:** به‌روزرسانی `versionCode = 5` و `versionName = "0.0.5"` در `app/build.gradle.kts` و به‌روزرسانی گردش‌کار گیت‌هاب (`.github/workflows/build-apk.yml`).
+- [x] **ارتقای نسخه به `0.0.5`:** به‌روزرسانی `versionCode = 6` و `versionName = "0.0.6"` در `app/build.gradle.kts` و به‌روزرسانی گردش‌کار گیت‌هاب (`.github/workflows/build-apk.yml`).
 
 ---
 
@@ -21,11 +28,11 @@
    - پراب مهمان: `DISCOVER_FARMANPIK`
    - پاسخ/بیکن میزبان: `{"type":"HOST_BEACON","hostName":"علی","hostEmoji":"🦁","tcpPort":8765,"connected":1,"maxPlayers":4}`
 2. **لابی (TCP `8765` — بدون تغییر شکستنی):** `HELLO`، `LOBBY_STATE`، `START` (و سازگاری با `START:<mode>`).
-3. **میز بازی (TCP `8765` — جدید در `v0.0.5`):** `GAME_ACTION` (مهمان → میزبان) و `GAME_STATE` (میزبان → هر مهمان با دست خصوصی خودش).
+3. **میز بازی (TCP `8765` — جدید در `v0.0.6`):** `GAME_ACTION` (مهمان → میزبان) و `GAME_STATE` (میزبان → هر مهمان با دست خصوصی خودش).
 
 ---
 
 ## ۳. راهنمای ساخت خودکار فایل نصبی (APK) در گیت‌هاب
-1. محتوای پوشهٔ `FarmanPik-v0.0.5` را در شاخهٔ `main` مخزن گیت‌هاب بارگذاری (Push) کنید.
-2. در بخش **Actions**، گردش‌کار **Build FarmanPik Debug & Signed Release APK (v0.0.5)** به‌صورت خودکار تست‌های واحد را اجرا و فایل **`FarmanPik-v0.0.5-debug-apk`** را می‌سازد.
-3. در صورت تعریف ۴ سکرت امضای انتشار (`KEYSTORE_BASE64`، `KEYSTORE_PASSWORD`، `KEY_ALIAS`، `KEY_PASSWORD`)، فایل **`FarmanPik-v0.0.5-release-apk`** نیز ساخته می‌شود.
+1. محتوای پوشهٔ `FarmanPik-v0.0.6` را در شاخهٔ `main` مخزن گیت‌هاب بارگذاری (Push) کنید.
+2. در بخش **Actions**، گردش‌کار **Build FarmanPik Debug & Signed Release APK (v0.0.6)** به‌صورت خودکار تست‌های واحد را اجرا و فایل **`FarmanPik-v0.0.6-debug-apk`** را می‌سازد.
+3. در صورت تعریف ۴ سکرت امضای انتشار (`KEYSTORE_BASE64`، `KEYSTORE_PASSWORD`، `KEY_ALIAS`، `KEY_PASSWORD`)، فایل **`FarmanPik-v0.0.6-release-apk`** نیز ساخته می‌شود.

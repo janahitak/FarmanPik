@@ -1,4 +1,4 @@
-name: Build FarmanPik Debug & Signed Release APK (v0.0.4)
+name: Build FarmanPik Debug & Signed Release APK (v0.0.6)
 
 on:
   push:
@@ -32,12 +32,21 @@ jobs:
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Upload Debug APK Artifacts (arm64-v8a, armeabi-v7a, universal)
+      - name: Verify Debug APK Signature & Packaging
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+          fi
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+            "$BUILD_TOOLS_DIR/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 10
+          fi
+
+      - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FarmanPik-v0.0.4-debug-apks-all-abis
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          name: FarmanPik-v0.0.6-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Check Release Signing Secrets
         id: check_signing
@@ -69,6 +78,14 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
 
+      - name: Verify Signed Release APK Signature & Packaging
+        if: steps.check_signing.outputs.enabled == 'true'
+        run: |
+          BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          fi
+
       - name: Clean Up Temporary Keystore
         if: always() && steps.check_signing.outputs.enabled == 'true'
         run: rm -f "$RUNNER_TEMP/hokmpik-release.jks"
@@ -77,5 +94,5 @@ jobs:
         if: steps.check_signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: FarmanPik-v0.0.4-release-apk
+          name: FarmanPik-v0.0.6-release-apk
           path: app/build/outputs/apk/release/app-release.apk

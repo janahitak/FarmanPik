@@ -9,21 +9,7 @@
 .externalNativeBuild
 .cxx
 
-# Android Release Signing Keys & Local Secrets (NEVER commit)
+# Android Release Signing Keys (NEVER commit)
 *.jks
 *.keystore
 *.base64.txt
-*.b64
-*.base64
-*.p12
-*.pfx
-*.pem
-*.key
-*.apk
-*.aab
-local.properties
-.env
-.env.*
-secrets.*
-*secret*.json
-*token*.txt
