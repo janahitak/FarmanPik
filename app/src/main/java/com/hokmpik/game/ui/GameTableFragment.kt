@@ -58,6 +58,8 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
     private var playerNames: List<String> = listOf("بازیکن ۱", "بازیکن ۲", "بازیکن ۳", "بازیکن ۴")
     private var playerEmojis: List<String> = listOf("🦁", "🦅", "🦊", "🐼")
     private var lastAnnouncedPhase: GamePhase? = null
+    private var lastAnnouncedTurnKey: String? = null
+    private val disconnectedSeats: LinkedHashSet<Int> = linkedSetOf()
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentGameTableBinding.inflate(inflater, container, false)
@@ -129,9 +131,35 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
     }
 
     private fun attachHostNetwork(activity: MainActivity) {
-        activity.activeServer?.onGameActionReceived = { seatIndex, action ->
+        val server = activity.activeServer ?: return
+        server.onGameActionReceived = { seatIndex, action ->
             if (_binding != null && isAdded) {
                 handleAuthoritativeAction(activity, seatIndex, action)
+            }
+        }
+        server.onPlayerDisconnected = { seatIndex ->
+            if (_binding != null && isAdded && engine.state.phase != GamePhase.GAME_OVER) {
+                disconnectedSeats.add(seatIndex)
+                val msg = "بازیکن ${formatPlayerDisplay(seatIndex)} قطع شد. منتظر اتصال مجدد یا پایان بازی..."
+                engine.state.statusMessage = msg
+                binding.tvStatusBanner.announceForAccessibility(msg)
+                broadcastCurrentState(activity)
+                renderGameState()
+            }
+        }
+        server.onPlayerReconnected = { seatIndex ->
+            if (_binding != null && isAdded) {
+                disconnectedSeats.remove(seatIndex)
+                val msg = if (disconnectedSeats.isEmpty()) {
+                    "بازیکن ${formatPlayerDisplay(seatIndex)} دوباره متصل شد. بازی ادامه می‌یابد."
+                } else {
+                    val nextSeat = disconnectedSeats.first()
+                    "بازیکن ${formatPlayerDisplay(seatIndex)} متصل شد. هنوز منتظر ${formatPlayerDisplay(nextSeat)} هستیم."
+                }
+                engine.state.statusMessage = msg
+                binding.tvStatusBanner.announceForAccessibility(msg)
+                broadcastCurrentState(activity)
+                renderGameState()
             }
         }
     }
@@ -160,6 +188,9 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         action: LobbyMessage.GameAction
     ) {
         val state = engine.state
+        if (disconnectedSeats.isNotEmpty() && state.phase != GamePhase.GAME_OVER) {
+            return
+        }
         var lastPlayedBy = -1
         var lastPlayedCardId = ""
         var lastEventAudio = ""
@@ -298,7 +329,8 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
                 lastEventAudio = lastEventAudio,
                 statusMessage = state.statusMessage,
                 myHand = seatHandIds,
-                currentTrick = trickPairs
+                currentTrick = trickPairs,
+                disconnectedSeats = disconnectedSeats.toList()
             )
             LobbyProtocol.encodeGameState(snapshot)
         }
@@ -340,6 +372,9 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
             lastTrickWinner = if (snapshot.lastTrickWinner in 0..3) snapshot.lastTrickWinner else null
         )
 
+        disconnectedSeats.clear()
+        disconnectedSeats.addAll(snapshot.disconnectedSeats.filter { it in 1..3 })
+
         val myPlayer = state.players.getOrNull(localViewerIndex)
         if (myPlayer != null) {
             myPlayer.hand.clear()
@@ -376,7 +411,10 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
                 clips.add(playedCard.audioFileName)
                 clips.add("act_played.mp3")
                 val winner = engine.state.round.lastTrickWinner
-                if (winner != null && engine.state.round.currentTrick.isEmpty()) {
+                val trickCompleted = engine.state.round.currentTrick.isEmpty() ||
+                    engine.state.phase == GamePhase.SCORING ||
+                    engine.state.phase == GamePhase.GAME_OVER
+                if (winner != null && trickCompleted) {
                     clips.add(
                         if (winner % 2 == localViewerIndex % 2) "act_win_my_team.mp3" else "act_win_opp_team.mp3"
                     )
@@ -434,7 +472,8 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
 
     override fun onVolumeUpPressed(): Boolean {
         val state = engine.state
-        if (state.phase == GamePhase.PLAYING &&
+        if (disconnectedSeats.isEmpty() &&
+            state.phase == GamePhase.PLAYING &&
             state.round.currentTurnPlayer == localViewerIndex &&
             selectedCard != null
         ) {
@@ -448,6 +487,7 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         val activity = requireActivity() as MainActivity
         val card = selectedCard ?: return
         val state = engine.state
+        if (disconnectedSeats.isNotEmpty()) return
         if (state.phase != GamePhase.PLAYING) return
         if (state.round.currentTurnPlayer != localViewerIndex) return
 
@@ -478,17 +518,22 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
             binding.tvCenterTrick.text = lines
         }
 
-        if (activity.visionManager.isVisionMode && lastAnnouncedPhase != state.phase) {
-            when (state.phase) {
-                GamePhase.RULER_PLAY_DECISION -> activity.audioManager.playSequence("evt_ruler_decision.mp3")
-                GamePhase.PLAYING -> {
-                    if (round.currentTurnPlayer == localViewerIndex) {
-                        activity.audioManager.playSequence("act_your_turn.mp3")
-                    }
+        if (activity.visionManager.isVisionMode) {
+            if (lastAnnouncedPhase != state.phase) {
+                if (state.phase == GamePhase.RULER_PLAY_DECISION) {
+                    activity.audioManager.playSequence("evt_ruler_decision.mp3")
                 }
-                else -> {}
+                lastAnnouncedPhase = state.phase
             }
-            lastAnnouncedPhase = state.phase
+            if (state.phase == GamePhase.PLAYING && round.currentTurnPlayer == localViewerIndex) {
+                val turnKey = "${round.roundNumber}_${round.trickNumber}_${round.currentTurnPlayer}"
+                if (lastAnnouncedTurnKey != turnKey) {
+                    activity.audioManager.playSequence("act_your_turn.mp3")
+                    lastAnnouncedTurnKey = turnKey
+                }
+            } else {
+                lastAnnouncedTurnKey = null
+            }
         }
 
         renderPhaseActions()
@@ -499,6 +544,24 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         val activity = requireActivity() as MainActivity
         val panel = binding.phaseActionPanel
         panel.removeAllViews()
+
+        if (disconnectedSeats.isNotEmpty() && engine.state.phase != GamePhase.GAME_OVER) {
+            val missingSeat = disconnectedSeats.first()
+            binding.tvStatusBanner.text = "بازیکن ${formatPlayerDisplay(missingSeat)} قطع شده است؛ بازی متوقف است."
+            if (isHost) {
+                panel.visibility = View.VISIBLE
+                addActionButton(panel, "پایان بازی", "btn_cancel_round.mp3") {
+                    val losingTeam = missingSeat % 2
+                    engine.forfeitByTeam(losingTeam)
+                    disconnectedSeats.clear()
+                    broadcastCurrentState(activity)
+                    renderGameState()
+                }
+            } else {
+                panel.visibility = View.GONE
+            }
+            return
+        }
 
         when (engine.state.phase) {
             GamePhase.CHECK_RULER_SPADES -> {
@@ -656,6 +719,8 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         super.onDestroyView()
         (activity as? MainActivity)?.let { act ->
             act.activeServer?.onGameActionReceived = null
+            act.activeServer?.onPlayerDisconnected = null
+            act.activeServer?.onPlayerReconnected = null
             act.activeClient?.detachListeners()
         }
         _binding = null

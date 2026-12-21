@@ -193,4 +193,77 @@ class HokmGameEngineTest {
         assertEquals(8765, beacon?.tcpPort)
         assertEquals(2, beacon?.connectedCount)
     }
+
+    @Test
+    fun exactTieAt54PlusContinuesUntilFivePointLeadWins() {
+        val engine = HokmGameEngine(shuffleDeck = { it })
+        engine.setupMatch(listOf("P0", "P1", "P2", "P3"), JokerBurnMode.MODE_3)
+        if (engine.state.phase == GamePhase.CHECK_RULER_SPADES) {
+            engine.resolveRulerNoSpades(false)
+        }
+        engine.state.teamScores[0] = 52
+        engine.state.teamScores[1] = 52
+        assertTrue(engine.submitBid(1, 2))
+        assertTrue(engine.submitBid(2, 2))
+        assertTrue(engine.submitBid(3, 2))
+        assertTrue(engine.submitBid(0, 2))
+        assertEquals(GamePhase.RULER_PLAY_DECISION, engine.state.phase)
+        engine.resolveRulerPlayDecision(playRound = false)
+        // Tied at 56-56 -> MUST continue in tie-break mode
+        assertEquals(56, engine.state.teamScores[0])
+        assertEquals(56, engine.state.teamScores[1])
+        assertTrue(engine.state.isInTieBreak)
+        assertEquals(GamePhase.SCORING, engine.state.phase)
+        assertNull(engine.state.winningTeam)
+
+        // Lead of only 4 (60-56) must NOT end the match in tie-break
+        engine.startNewRound()
+        if (engine.state.phase == GamePhase.CHECK_RULER_SPADES) {
+            engine.resolveRulerNoSpades(false)
+        }
+        engine.state.teamScores[0] = 58
+        engine.state.teamScores[1] = 54
+        assertTrue(engine.submitBid(1, 2))
+        assertTrue(engine.submitBid(2, 2))
+        assertTrue(engine.submitBid(3, 2))
+        assertTrue(engine.submitBid(0, 2))
+        engine.resolveRulerPlayDecision(playRound = false)
+        assertEquals(GamePhase.SCORING, engine.state.phase)
+
+        // Lead of 5 (63-58) MUST declare Team 0 winner
+        engine.startNewRound()
+        if (engine.state.phase == GamePhase.CHECK_RULER_SPADES) {
+            engine.resolveRulerNoSpades(false)
+        }
+        engine.state.teamScores[0] = 59
+        engine.state.teamScores[1] = 56
+        assertTrue(engine.submitBid(1, 2))
+        assertTrue(engine.submitBid(2, 4))
+        assertTrue(engine.submitBid(3, 2))
+        assertTrue(engine.submitBid(0, 4))
+        engine.resolveRulerPlayDecision(playRound = false)
+        assertEquals(GamePhase.GAME_OVER, engine.state.phase)
+        assertEquals(0, engine.state.winningTeam)
+    }
+
+    @Test
+    fun forfeitByTeamDeclaresOpposingTeamWinnerAndGameOver() {
+        val engine = HokmGameEngine()
+        engine.setupMatch(listOf("P0", "P1", "P2", "P3"), JokerBurnMode.MODE_3)
+        engine.forfeitByTeam(losingTeam = 1)
+        assertEquals(GamePhase.GAME_OVER, engine.state.phase)
+        assertEquals(0, engine.state.winningTeam)
+    }
+
+    @Test
+    fun lobbyProtocolRoundTripsSessionTokenAndDisconnectedSeats() {
+        val hello = LobbyProtocol.encodeHello("علی", "🦁", "tok-123")
+        val decodedHello = LobbyProtocol.decode(hello) as? LobbyMessage.Hello
+        assertEquals("tok-123", decodedHello?.sessionToken)
+
+        val seats = LobbyProtocol.defaultSeats()
+        val start = LobbyProtocol.encodeStartMatch(2, 3, seats, "tok-abc")
+        val decodedStart = LobbyProtocol.decode(start) as? LobbyMessage.StartMatch
+        assertEquals("tok-abc", decodedStart?.sessionToken)
+    }
 }

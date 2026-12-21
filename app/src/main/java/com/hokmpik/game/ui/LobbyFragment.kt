@@ -107,6 +107,12 @@ class LobbyFragment : Fragment(), VisionModeListener {
                 renderSeatsList(seats, viewerSeat = 0)
             }
         )
+        gameServer.onServerError = { err ->
+            if (_binding != null && isAdded) {
+                binding.tvConnectionInfo.text = "خطا در راه‌اندازی سرور: $err"
+                binding.tvConnectionInfo.announceForAccessibility("خطا در راه‌اندازی سرور: $err")
+            }
+        }
         server = gameServer
         activity.activeServer = gameServer
         gameServer.start()
@@ -159,6 +165,13 @@ class LobbyFragment : Fragment(), VisionModeListener {
             connectToHost(activity, ip, 8765)
         }
 
+        startHostScanner(activity)
+    }
+
+    private fun startHostScanner(activity: MainActivity) {
+        if (isHost || transitioningToGame || isConnectedToHost || _binding == null || !isAdded) return
+        hostScanner?.stop()
+        binding.tvDiscoveryStatus.text = "در حال جستجوی خودکار میزبان در هات‌اسپات..."
         hostScanner = LocalHostDiscovery.HostDiscoveryScanner(
             context = requireContext(),
             onHostsUpdated = { hosts ->
@@ -245,6 +258,7 @@ class LobbyFragment : Fragment(), VisionModeListener {
                 if (_binding == null || !isAdded) return@LocalGameClient
                 isConnectedToHost = false
                 binding.tvPlayersList.text = "خطای اتصال: $err"
+                startHostScanner(activity)
             }
         )
         client = gameClient

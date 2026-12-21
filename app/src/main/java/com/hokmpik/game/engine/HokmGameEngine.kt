@@ -20,6 +20,7 @@ class HokmGameEngine(
         state.teamClearedMandatoryEight[1] = false
         state.lastDealerTeam = 0
         state.winningTeam = null
+        state.isInTieBreak = false
         startNewRound(roundNumber = 1)
     }
 
@@ -115,12 +116,15 @@ class HokmGameEngine(
                     state.round.isLawrence = true
                     state.round.lawrenceTeam = teamId
                     state.statusMessage = "لارنس اعلام شد"
+                } else {
+                    state.statusMessage = "مرحلهٔ خواندن دست"
                 }
                 state.phase = GamePhase.CHOOSE_TRUMP
                 return true
             }
         }
 
+        state.statusMessage = "مرحلهٔ خواندن دست"
         recalculateTeamBids()
         advanceBiddingTurn()
         return true
@@ -360,13 +364,49 @@ class HokmGameEngine(
         checkMatchEndOrNextRound()
     }
 
+    fun forfeitByTeam(losingTeam: Int) {
+        require(losingTeam == 0 || losingTeam == 1)
+        state.phase = GamePhase.GAME_OVER
+        state.winningTeam = 1 - losingTeam
+        val teamLabel = if (losingTeam == 0) "الف" else "ب"
+        state.statusMessage = "بازی توسط میزبان پایان یافت؛ تیم $teamLabel بازنده اعلام شد."
+    }
+
     private fun checkMatchEndOrNextRound() {
         val t0 = state.teamScores[0]
         val t1 = state.teamScores[1]
+        val diff = t0 - t1
+
+        if (state.isInTieBreak) {
+            when {
+                diff >= MatchState.TIE_BREAK_MARGIN -> {
+                    state.phase = GamePhase.GAME_OVER
+                    state.winningTeam = 0
+                    state.statusMessage = "پایان بازی! تیم برنده مشخص شد."
+                }
+                -diff >= MatchState.TIE_BREAK_MARGIN -> {
+                    state.phase = GamePhase.GAME_OVER
+                    state.winningTeam = 1
+                    state.statusMessage = "پایان بازی! تیم برنده مشخص شد."
+                }
+                else -> {
+                    state.phase = GamePhase.SCORING
+                    state.statusMessage = "بازی در حالت شکست تساوی ادامه دارد (نیاز به اختلاف ۵ امتیاز)."
+                }
+            }
+            return
+        }
+
         if (t0 >= MatchState.TARGET_SCORE || t1 >= MatchState.TARGET_SCORE) {
-            state.phase = GamePhase.GAME_OVER
-            state.winningTeam = if (t0 >= t1) 0 else 1
-            state.statusMessage = "پایان بازی! تیم برنده مشخص شد."
+            if (t0 == t1) {
+                state.isInTieBreak = true
+                state.phase = GamePhase.SCORING
+                state.statusMessage = "تساوی در امتیاز ۵۴ یا بیشتر! بازی تا اختلاف ۵ امتیاز ادامه دارد."
+            } else {
+                state.phase = GamePhase.GAME_OVER
+                state.winningTeam = if (t0 > t1) 0 else 1
+                state.statusMessage = "پایان بازی! تیم برنده مشخص شد."
+            }
         } else {
             state.phase = GamePhase.SCORING
         }

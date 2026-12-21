@@ -69,6 +69,7 @@ class AudioManager(private val context: Context) {
             releasePlayer()
             isPlaying = true
             val player = MediaPlayer()
+            mediaPlayer = player
             context.assets.openFd(assetPath).use { afd ->
                 player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             }
@@ -83,7 +84,6 @@ class AudioManager(private val context: Context) {
             }
             player.prepare()
             player.start()
-            mediaPlayer = player
         } catch (e: Exception) {
             // Safe Fallback: missing or unreadable audio file must NEVER crash the app.
             Log.d(TAG, "[Audio Safe Fallback] Could not play asset: $assetPath (${e.message})")

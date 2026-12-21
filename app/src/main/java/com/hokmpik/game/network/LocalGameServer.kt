@@ -4,13 +4,16 @@ import android.util.Log
 import com.hokmpik.game.model.LobbySeat
 import com.hokmpik.game.model.PlayerProfile
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.PrintWriter
 import java.net.Inet4Address
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.UUID
 
 class LocalGameServer(
     private val hostProfile: PlayerProfile,
@@ -27,19 +30,58 @@ class LocalGameServer(
     @Volatile
     var onGameActionReceived: ((seatIndex: Int, action: LobbyMessage.GameAction) -> Unit)? = null
 
+    @Volatile
+    var onServerError: ((String) -> Unit)? = null
+
+    @Volatile
+    var onPlayerDisconnected: ((seatIndex: Int) -> Unit)? = null
+
+    @Volatile
+    var onPlayerReconnected: ((seatIndex: Int) -> Unit)? = null
+
     private var serverSocket: ServerSocket? = null
     private val seatLock = Any()
     private val seatSessions: Array<ClientSession?> = arrayOfNulls(4)
+    private val seatTokens: Array<String?> = arrayOfNulls(4)
+    private val seatProfiles: Array<PlayerProfile?> = arrayOfNulls(4)
     private var currentBurnMode: Int = 3
+    @Volatile
+    private var acceptingConnections: Boolean = true
+    @Volatile
+    private var matchStarted: Boolean = false
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val outboundQueue = Channel<List<Pair<ClientSession, String>>>(Channel.UNLIMITED)
 
     fun start() {
+        acceptingConnections = true
         notifyHostUi()
         scope.launch {
+            for (batch in outboundQueue) {
+                batch.forEach { (session, message) ->
+                    try {
+                        session.writer.println(message)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
+        scope.launch {
             try {
-                serverSocket = ServerSocket(port)
-                while (isActive) {
-                    val socket = serverSocket?.accept() ?: break
+                val ss = ServerSocket().apply {
+                    reuseAddress = true
+                    bind(InetSocketAddress(port))
+                }
+                serverSocket = ss
+                while (isActive && acceptingConnections) {
+                    val socket = ss.accept()
+                    if (!acceptingConnections) {
+                        try { socket.close() } catch (_: Exception) {}
+                        break
+                    }
+                    if (matchStarted) {
+                        launch { handleMidGameReconnect(socket) }
+                        continue
+                    }
                     val assignedSeat = assignOpenSeat(socket)
                     if (assignedSeat == null) {
                         try { socket.close() } catch (_: Exception) {}
@@ -51,6 +93,11 @@ class LocalGameServer(
                 }
             } catch (e: Exception) {
                 Log.d("LocalGameServer", "Server stopped: ${e.message}")
+                if (isActive && acceptingConnections) {
+                    withContext(Dispatchers.Main) {
+                        onServerError?.invoke(e.message ?: "خطا در راه‌اندازی سرور روی درگاه $port")
+                    }
+                }
             }
         }
     }
@@ -90,11 +137,13 @@ class LocalGameServer(
                 val msg = LobbyProtocol.decode(line ?: continue)
                 when (msg) {
                     is LobbyMessage.Hello -> {
-                        synchronized(seatLock) {
-                            session.name = PlayerProfile.sanitizeName(msg.name)
-                            session.emoji = PlayerProfile.sanitizeEmoji(msg.emoji)
+                        if (!matchStarted) {
+                            synchronized(seatLock) {
+                                session.name = PlayerProfile.sanitizeName(msg.name)
+                                session.emoji = PlayerProfile.sanitizeEmoji(msg.emoji)
+                            }
+                            broadcastLobbyState()
                         }
-                        broadcastLobbyState()
                     }
                     is LobbyMessage.GameAction -> {
                         val seat = findSeatIndex(session) ?: continue
@@ -107,20 +156,83 @@ class LocalGameServer(
             }
         } catch (_: Exception) {
         } finally {
-            removeSession(session)
-            broadcastLobbyState()
+            val removedSeat = removeSession(session)
+            if (matchStarted) {
+                if (removedSeat != null && acceptingConnections) {
+                    withContext(Dispatchers.Main) {
+                        onPlayerDisconnected?.invoke(removedSeat)
+                    }
+                }
+            } else {
+                broadcastLobbyState()
+            }
         }
     }
 
-    private fun removeSession(session: ClientSession) {
+    private suspend fun handleMidGameReconnect(socket: Socket) {
+        try {
+            socket.soTimeout = 5000
+            val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
+            val firstLine = reader.readLine()
+            val hello = firstLine?.let { LobbyProtocol.decode(it) } as? LobbyMessage.Hello
+            if (hello == null || hello.sessionToken.isBlank()) {
+                try { socket.close() } catch (_: Exception) {}
+                return
+            }
+
+            val reclaimedSeat: Int?
+            val newSession: ClientSession?
+            synchronized(seatLock) {
+                val matchingSeat = (1..3).firstOrNull { seat ->
+                    seatSessions[seat] == null &&
+                        seatTokens[seat] != null &&
+                        seatTokens[seat] == hello.sessionToken
+                }
+                if (matchingSeat == null) {
+                    reclaimedSeat = null
+                    newSession = null
+                } else {
+                    val savedProfile = seatProfiles[matchingSeat]
+                    val writer = PrintWriter(socket.getOutputStream(), true)
+                    val session = ClientSession(
+                        socket = socket,
+                        writer = writer,
+                        name = savedProfile?.name ?: PlayerProfile.sanitizeName(hello.name),
+                        emoji = savedProfile?.emoji ?: PlayerProfile.sanitizeEmoji(hello.emoji)
+                    )
+                    seatSessions[matchingSeat] = session
+                    reclaimedSeat = matchingSeat
+                    newSession = session
+                }
+            }
+
+            if (reclaimedSeat == null || newSession == null) {
+                try { socket.close() } catch (_: Exception) {}
+                return
+            }
+
+            socket.soTimeout = 0
+            withContext(Dispatchers.Main) {
+                onPlayerReconnected?.invoke(reclaimedSeat)
+            }
+            listenClient(newSession)
+        } catch (_: Exception) {
+            try { socket.close() } catch (_: Exception) {}
+        }
+    }
+
+    private fun removeSession(session: ClientSession): Int? {
+        var removedSeat: Int? = null
         synchronized(seatLock) {
             for (seat in 1..3) {
                 if (seatSessions[seat] === session) {
                     seatSessions[seat] = null
+                    removedSeat = seat
                 }
             }
         }
         try { session.socket.close() } catch (_: Exception) {}
+        return removedSeat
     }
 
     fun getConnectedCount(): Int {
@@ -189,48 +301,48 @@ class LocalGameServer(
     private fun broadcastLobbyState() {
         val seats = getCurrentSeats()
         notifyHostUi(seats)
-        scope.launch {
-            val snapshot = synchronized(seatLock) {
-                (1..3).mapNotNull { seat -> seatSessions[seat]?.let { seat to it } }
-            }
-            snapshot.forEach { (seat, session) ->
-                try {
-                    session.writer.println(LobbyProtocol.encodeLobbyState(seat, currentBurnMode, seats))
-                } catch (_: Exception) {
+        val payloads = synchronized(seatLock) {
+            (1..3).mapNotNull { seat ->
+                seatSessions[seat]?.let { session ->
+                    session to LobbyProtocol.encodeLobbyState(seat, currentBurnMode, seats)
                 }
             }
         }
+        outboundQueue.trySend(payloads)
     }
 
     fun broadcastStart(burnMode: Int): List<LobbySeat> {
         currentBurnMode = burnMode
         val seats = getCurrentSeats()
-        scope.launch {
-            val snapshot = synchronized(seatLock) {
-                (1..3).mapNotNull { seat -> seatSessions[seat]?.let { seat to it } }
-            }
-            snapshot.forEach { (seat, session) ->
-                try {
-                    session.writer.println(LobbyProtocol.encodeStartMatch(seat, burnMode, seats))
-                } catch (_: Exception) {
+        val payloads = synchronized(seatLock) {
+            matchStarted = true
+            (1..3).mapNotNull { seat ->
+                val session = seatSessions[seat]
+                if (session != null) {
+                    val token = UUID.randomUUID().toString()
+                    seatTokens[seat] = token
+                    seatProfiles[seat] = PlayerProfile(session.name, session.emoji)
+                    session to LobbyProtocol.encodeStartMatch(seat, burnMode, seats, token)
+                } else {
+                    seatTokens[seat] = null
+                    seatProfiles[seat] = null
+                    null
                 }
             }
         }
+        outboundQueue.trySend(payloads)
         return seats
     }
 
     fun broadcastGameState(buildJsonForSeat: (seatIndex: Int) -> String) {
-        scope.launch {
-            val snapshot = synchronized(seatLock) {
-                (1..3).mapNotNull { seat -> seatSessions[seat]?.let { seat to it } }
-            }
-            snapshot.forEach { (seat, session) ->
-                try {
-                    session.writer.println(buildJsonForSeat(seat))
-                } catch (_: Exception) {
+        val payloads = synchronized(seatLock) {
+            (1..3).mapNotNull { seat ->
+                seatSessions[seat]?.let { session ->
+                    session to buildJsonForSeat(seat)
                 }
             }
         }
+        outboundQueue.trySend(payloads)
     }
 
     private fun notifyHostUi(seats: List<LobbySeat> = getCurrentSeats()) {
@@ -240,13 +352,21 @@ class LocalGameServer(
     }
 
     fun stop() {
+        acceptingConnections = false
+        matchStarted = false
         onLobbyUpdated = null
         onGameActionReceived = null
+        onServerError = null
+        onPlayerDisconnected = null
+        onPlayerReconnected = null
+        outboundQueue.close()
         scope.cancel()
         synchronized(seatLock) {
             for (seat in 1..3) {
                 try { seatSessions[seat]?.socket?.close() } catch (_: Exception) {}
                 seatSessions[seat] = null
+                seatTokens[seat] = null
+                seatProfiles[seat] = null
             }
         }
         try {

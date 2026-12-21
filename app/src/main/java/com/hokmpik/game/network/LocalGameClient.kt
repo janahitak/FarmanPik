@@ -5,6 +5,7 @@ import kotlinx.coroutines.*
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.PrintWriter
+import java.net.InetSocketAddress
 import java.net.Socket
 
 class LocalGameClient(
@@ -17,26 +18,37 @@ class LocalGameClient(
     var lastGameState: LobbyMessage.GameState? = null
         private set
 
+    @Volatile
+    var sessionToken: String = ""
+        private set
+
     private var socket: Socket? = null
     private var writer: PrintWriter? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
+    companion object {
+        private const val CONNECT_TIMEOUT_MS = 5000
+    }
+
     fun connect(hostIp: String, port: Int = 8765) {
         scope.launch {
             try {
-                val s = Socket(hostIp, port)
+                val s = Socket()
                 socket = s
+                s.connect(InetSocketAddress(hostIp, port), CONNECT_TIMEOUT_MS)
                 val out = PrintWriter(s.getOutputStream(), true)
                 writer = out
 
-                out.println(LobbyProtocol.encodeHello(profile.name, profile.emoji))
+                out.println(LobbyProtocol.encodeHello(profile.name, profile.emoji, sessionToken))
                 withContext(Dispatchers.Main) { onConnected?.invoke() }
 
                 val reader = BufferedReader(InputStreamReader(s.getInputStream()))
                 var line: String? = null
                 while (isActive && reader.readLine().also { line = it } != null) {
                     val decoded = LobbyProtocol.decode(line ?: continue) ?: continue
-                    if (decoded is LobbyMessage.GameState) {
+                    if (decoded is LobbyMessage.StartMatch && decoded.sessionToken.isNotBlank()) {
+                        sessionToken = decoded.sessionToken
+                    } else if (decoded is LobbyMessage.GameState) {
                         lastGameState = decoded
                     }
                     withContext(Dispatchers.Main) { onMessageReceived?.invoke(decoded) }

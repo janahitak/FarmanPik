@@ -1,4 +1,4 @@
-name: Build FarmanPik Debug & Signed Release APK (v0.0.6)
+name: Build FarmanPik Debug & Signed Release APK (v0.0.8)
 
 on:
   push:
@@ -35,18 +35,36 @@ jobs:
       - name: Verify Debug APK Signature & Packaging
         run: |
           BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/apksigner" ]; then
-            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
+          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/apksigner" ]; then
+            echo "apksigner not found" >&2
+            exit 1
           fi
-          if [ -n "$BUILD_TOOLS_DIR" ] && [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
-            "$BUILD_TOOLS_DIR/aapt2" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 10
+          if [ ! -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+            echo "aapt2 not found" >&2
+            exit 1
           fi
+          for apk in \
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk \
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk \
+            app/build/outputs/apk/debug/app-universal-debug.apk; do
+            if [ ! -f "$apk" ]; then
+              echo "Missing Debug APK: $apk" >&2
+              exit 1
+            fi
+            echo "Verifying $apk"
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$apk"
+            "$BUILD_TOOLS_DIR/aapt2" dump badging "$apk" | head -n 10
+          done
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FarmanPik-v0.0.6-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: FarmanPik-v0.0.8-debug-apk
+          path: |
+            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
+            app/build/outputs/apk/debug/app-universal-debug.apk
+          if-no-files-found: error
 
       - name: Check Release Signing Secrets
         id: check_signing
@@ -94,5 +112,5 @@ jobs:
         if: steps.check_signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: FarmanPik-v0.0.6-release-apk
+          name: FarmanPik-v0.0.8-release-apk
           path: app/build/outputs/apk/release/app-release.apk

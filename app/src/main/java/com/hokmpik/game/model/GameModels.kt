@@ -82,7 +82,8 @@ data class GameStateSnapshot(
     val lastEventAudio: String,
     val statusMessage: String,
     val myHand: List<String>,
-    val currentTrick: List<Pair<Int, String>>
+    val currentTrick: List<Pair<Int, String>>,
+    val disconnectedSeats: List<Int> = emptyList()
 )
 
 data class EmojiAvatar(
@@ -186,10 +187,12 @@ data class MatchState(
     var lastDealerTeam: Int = 0,
     var round: RoundState = RoundState(),
     var winningTeam: Int? = null,
+    var isInTieBreak: Boolean = false,
     var statusMessage: String = ""
 ) {
     companion object {
         const val TARGET_SCORE = 54
+        const val TIE_BREAK_MARGIN = 5
     }
 
     fun getRelativePlayerNumber(viewerIndex: Int, targetIndex: Int): Int {

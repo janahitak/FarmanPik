@@ -5,9 +5,9 @@ import com.hokmpik.game.model.LobbySeat
 import com.hokmpik.game.model.PlayerProfile
 
 sealed class LobbyMessage {
-    data class Hello(val name: String, val emoji: String) : LobbyMessage()
+    data class Hello(val name: String, val emoji: String, val sessionToken: String = "") : LobbyMessage()
     data class LobbyState(val yourSeat: Int, val burnMode: Int, val seats: List<LobbySeat>) : LobbyMessage()
-    data class StartMatch(val yourSeat: Int, val burnMode: Int, val seats: List<LobbySeat>) : LobbyMessage()
+    data class StartMatch(val yourSeat: Int, val burnMode: Int, val seats: List<LobbySeat>, val sessionToken: String = "") : LobbyMessage()
     data class GameAction(val action: String, val intArg: Int = 0, val strArg: String = "") : LobbyMessage()
     data class GameState(val snapshot: GameStateSnapshot) : LobbyMessage()
 }
@@ -29,18 +29,18 @@ object LobbyProtocol {
 
     const val DISCOVERY_PROBE = "DISCOVER_FARMANPIK"
 
-    fun encodeHello(name: String, emoji: String): String {
+    fun encodeHello(name: String, emoji: String, sessionToken: String = ""): String {
         val safeName = PlayerProfile.sanitizeName(name)
         val safeEmoji = PlayerProfile.sanitizeEmoji(emoji)
-        return """{"type":"HELLO","name":"${escapeJson(safeName)}","emoji":"${escapeJson(safeEmoji)}"}"""
+        return """{"type":"HELLO","name":"${escapeJson(safeName)}","emoji":"${escapeJson(safeEmoji)}","sessionToken":"${escapeJson(sessionToken)}"}"""
     }
 
     fun encodeLobbyState(yourSeat: Int, burnMode: Int, seats: List<LobbySeat>): String {
         return """{"type":"LOBBY_STATE","yourSeat":$yourSeat,"burnMode":$burnMode,"seats":[${encodeSeats(seats)}]}"""
     }
 
-    fun encodeStartMatch(yourSeat: Int, burnMode: Int, seats: List<LobbySeat>): String {
-        return """{"type":"START","yourSeat":$yourSeat,"burnMode":$burnMode,"seats":[${encodeSeats(seats)}]}"""
+    fun encodeStartMatch(yourSeat: Int, burnMode: Int, seats: List<LobbySeat>, sessionToken: String = ""): String {
+        return """{"type":"START","yourSeat":$yourSeat,"burnMode":$burnMode,"sessionToken":"${escapeJson(sessionToken)}","seats":[${encodeSeats(seats)}]}"""
     }
 
     fun encodeGameAction(action: LobbyMessage.GameAction): String {
@@ -55,7 +55,8 @@ object LobbyProtocol {
         val trickJson = snapshot.currentTrick.joinToString(",") { (playerIdx, cardId) ->
             """{"p":$playerIdx,"c":"${escapeJson(cardId)}"}"""
         }
-        return """{"type":"GAME_STATE","phase":"${escapeJson(snapshot.phase)}","roundNumber":${snapshot.roundNumber},"dealerIndex":${snapshot.dealerIndex},"rulerIndex":${snapshot.rulerIndex},"trumpSuit":"${escapeJson(snapshot.trumpSuit)}","currentTurnPlayer":${snapshot.currentTurnPlayer},"trickNumber":${snapshot.trickNumber},"teamScores":[$scoresJson],"teamBids":[$bidsJson],"teamTricksWon":[$tricksJson],"isLawrence":${snapshot.isLawrence},"bid10Or13Chooser":${snapshot.bid10Or13Chooser},"winningTeam":${snapshot.winningTeam},"lastTrickWinner":${snapshot.lastTrickWinner},"lastFoul":"${escapeJson(snapshot.lastFoul)}","lastPlayedBy":${snapshot.lastPlayedBy},"lastPlayedCardId":"${escapeJson(snapshot.lastPlayedCardId)}","lastEventAudio":"${escapeJson(snapshot.lastEventAudio)}","statusMessage":"${escapeJson(snapshot.statusMessage)}","myHand":[$handJson],"currentTrick":[$trickJson]}"""
+        val discJson = snapshot.disconnectedSeats.joinToString(",")
+        return """{"type":"GAME_STATE","phase":"${escapeJson(snapshot.phase)}","roundNumber":${snapshot.roundNumber},"dealerIndex":${snapshot.dealerIndex},"rulerIndex":${snapshot.rulerIndex},"trumpSuit":"${escapeJson(snapshot.trumpSuit)}","currentTurnPlayer":${snapshot.currentTurnPlayer},"trickNumber":${snapshot.trickNumber},"teamScores":[$scoresJson],"teamBids":[$bidsJson],"teamTricksWon":[$tricksJson],"isLawrence":${snapshot.isLawrence},"bid10Or13Chooser":${snapshot.bid10Or13Chooser},"winningTeam":${snapshot.winningTeam},"lastTrickWinner":${snapshot.lastTrickWinner},"lastFoul":"${escapeJson(snapshot.lastFoul)}","lastPlayedBy":${snapshot.lastPlayedBy},"lastPlayedCardId":"${escapeJson(snapshot.lastPlayedCardId)}","lastEventAudio":"${escapeJson(snapshot.lastEventAudio)}","statusMessage":"${escapeJson(snapshot.statusMessage)}","myHand":[$handJson],"currentTrick":[$trickJson],"disconnectedSeats":[$discJson]}"""
     }
 
     fun encodeHostBeacon(
@@ -109,7 +110,8 @@ object LobbyProtocol {
             when (obj["type"] as? String) {
                 "HELLO" -> LobbyMessage.Hello(
                     name = PlayerProfile.sanitizeName(obj["name"] as? String),
-                    emoji = PlayerProfile.sanitizeEmoji(obj["emoji"] as? String)
+                    emoji = PlayerProfile.sanitizeEmoji(obj["emoji"] as? String),
+                    sessionToken = (obj["sessionToken"] as? String).orEmpty()
                 )
                 "LOBBY_STATE" -> LobbyMessage.LobbyState(
                     yourSeat = (obj["yourSeat"] as? Number)?.toInt() ?: 0,
@@ -119,7 +121,8 @@ object LobbyProtocol {
                 "START" -> LobbyMessage.StartMatch(
                     yourSeat = (obj["yourSeat"] as? Number)?.toInt() ?: 0,
                     burnMode = (obj["burnMode"] as? Number)?.toInt() ?: 3,
-                    seats = parseSeats(obj["seats"])
+                    seats = parseSeats(obj["seats"]),
+                    sessionToken = (obj["sessionToken"] as? String).orEmpty()
                 )
                 "GAME_ACTION" -> LobbyMessage.GameAction(
                     action = (obj["action"] as? String).orEmpty(),
@@ -172,7 +175,12 @@ object LobbyProtocol {
             lastEventAudio = (obj["lastEventAudio"] as? String).orEmpty(),
             statusMessage = (obj["statusMessage"] as? String).orEmpty(),
             myHand = myHand,
-            currentTrick = trick
+            currentTrick = trick,
+            disconnectedSeats = (obj["disconnectedSeats"] as? List<Any?>)
+                ?.mapNotNull { (it as? Number)?.toInt() }
+                ?.filter { it in 1..3 }
+                ?.distinct()
+                ?: emptyList()
         )
     }
 
