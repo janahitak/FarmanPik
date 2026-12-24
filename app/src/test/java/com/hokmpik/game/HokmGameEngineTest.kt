@@ -201,6 +201,9 @@ class HokmGameEngineTest {
         if (engine.state.phase == GamePhase.CHECK_RULER_SPADES) {
             engine.resolveRulerNoSpades(false)
         }
+        // Simulate a team that already passed the 40-point threshold through a valid bid.
+        engine.state.teamClearedMandatoryEight[0] = true
+        engine.state.teamClearedMandatoryEight[1] = true
         engine.state.teamScores[0] = 52
         engine.state.teamScores[1] = 52
         assertTrue(engine.submitBid(1, 2))
