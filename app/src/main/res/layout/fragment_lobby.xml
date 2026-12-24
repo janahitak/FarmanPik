@@ -20,6 +20,7 @@
             android:textSize="19sp"
             android:textStyle="bold"
             android:textColor="@color/normal_text"
+            android:accessibilityHeading="true"
             android:layout_marginBottom="10dp" />
 
         <TextView
@@ -28,6 +29,7 @@
             android:layout_height="wrap_content"
             android:textSize="15sp"
             android:textColor="@color/normal_text"
+            android:accessibilityLiveRegion="polite"
             android:layout_marginBottom="12dp" />
 
         <LinearLayout
@@ -48,6 +50,7 @@
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:textColor="@color/normal_text"
+                android:accessibilityLiveRegion="polite"
                 android:layout_marginBottom="8dp" />
 
             <LinearLayout
@@ -59,7 +62,8 @@
             <Button
                 android:id="@+id/btnToggleManualIp"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_marginTop="8dp"
                 android:text="اتصال دستی با IP (اضطراری)"
                 android:contentDescription="نمایش یا پنهان کردن بخش اتصال دستی با نشانی آی‌پی"
@@ -71,25 +75,30 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
+            android:gravity="center_vertical"
             android:visibility="gone"
             android:layout_marginBottom="12dp">
 
             <EditText
                 android:id="@+id/etHostIp"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:layout_weight="1"
                 android:hint="نشانی IP میزبان (مثلاً 192.168.43.1)"
                 android:contentDescription="ورود نشانی آی‌پی گوشی میزبان"
                 android:text="192.168.43.1"
                 android:inputType="text"
+                android:paddingHorizontal="10dp"
                 android:textColor="@color/normal_text"
-                android:textColorHint="#AAAAAA" />
+                android:textColorHint="#CCCCCC" />
 
             <Button
                 android:id="@+id/btnConnectHost"
                 android:layout_width="wrap_content"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:layout_marginStart="8dp"
                 android:text="اتصال"
                 android:contentDescription="اتصال به میزبان" />
         </LinearLayout>
@@ -103,6 +112,7 @@
             android:textColor="@color/normal_text"
             android:padding="12dp"
             android:background="#33000000"
+            android:accessibilityLiveRegion="polite"
             android:layout_marginBottom="14dp" />
 
         <LinearLayout
@@ -122,6 +132,7 @@
                 android:textSize="15sp"
                 android:textStyle="bold"
                 android:textColor="@color/normal_text"
+                android:accessibilityHeading="true"
                 android:layout_marginBottom="8dp" />
 
             <LinearLayout
@@ -133,17 +144,19 @@
                 <Button
                     android:id="@+id/btnSwap12"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:layout_weight="1"
                     android:text="جابه‌جایی ۲ ↔ ۳"
                     android:contentDescription="جابه‌جایی بازیکن جایگاه دو و سه برای تغییر هم‌تیمی"
                     android:textSize="13sp"
-                    android:layout_marginEnd="6dp" />
+                    android:layout_marginEnd="8dp" />
 
                 <Button
                     android:id="@+id/btnSwap23"
                     android:layout_width="0dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:layout_weight="1"
                     android:text="جابه‌جایی ۳ ↔ ۴"
                     android:contentDescription="جابه‌جایی بازیکن جایگاه سه و چهار برای تغییر هم‌تیمی"
@@ -153,7 +166,8 @@
             <Button
                 android:id="@+id/btnRandomTeams"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:text="تشکیل تیم تصادفی"
                 android:contentDescription="تشکیل تیم‌های تصادفی میان بازیکنان"
                 android:textSize="14sp"
@@ -177,6 +191,7 @@
                 android:textSize="16sp"
                 android:textStyle="bold"
                 android:textColor="@color/normal_text"
+                android:accessibilityHeading="true"
                 android:layout_marginBottom="8dp" />
 
             <RadioGroup
@@ -188,6 +203,7 @@
                     android:id="@+id/rbBurnMode1"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:text="حالت ۱: جوکر سیاه‌وسفید از دست ۱۲ و سرجوکر در دست ۱۳ می‌سوزد"
                     android:textColor="@color/normal_text"
                     android:textSize="14sp" />
@@ -196,6 +212,7 @@
                     android:id="@+id/rbBurnMode2"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:text="حالت ۲: هر دو در دست ۱۳ می‌سوزند؛ قفل سرجوکر در دست ۱۲ باز می‌شود"
                     android:textColor="@color/normal_text"
                     android:textSize="14sp" />
@@ -204,6 +221,7 @@
                     android:id="@+id/rbBurnMode3"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:checked="true"
                     android:text="حالت ۳ (پیش‌فرض): هر دو در دست ۱۳ می‌سوزند، بدون باز شدن قفل سرجوکر"
                     android:textColor="@color/normal_text"
@@ -214,7 +232,8 @@
         <Button
             android:id="@+id/btnStartMatch"
             android:layout_width="match_parent"
-            android:layout_height="60dp"
+            android:layout_height="wrap_content"
+            android:minHeight="60dp"
             android:text="@string/btn_start"
             android:contentDescription="آغاز بازی"
             android:textSize="18sp"

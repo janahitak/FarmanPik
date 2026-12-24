@@ -1,6 +1,10 @@
 package com.hokmpik.game.ui
 
+import android.content.res.ColorStateList
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -21,6 +25,7 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
     companion object {
         private const val ARG_BURN_MODE = "arg_burn_mode"
         private const val ARG_LOCAL_SEAT = "arg_local_seat"
+        private const val ARG_IS_HOST = "arg_is_host"
         private const val ARG_PLAYER_NAMES = "arg_player_names"
         private const val ARG_PLAYER_EMOJIS = "arg_player_emojis"
 
@@ -32,15 +37,19 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         private const val ACTION_NEW_ROUND = "NEW_ROUND"
         private const val ACTION_PLAY_AGAIN = "PLAY_AGAIN"
 
+        private const val AUTO_RECONNECT_DELAY_MS = 3000L
+
         fun newInstance(
             burnModeCode: Int,
             localSeatIndex: Int = 0,
+            isHost: Boolean = (localSeatIndex == 0),
             playerNames: ArrayList<String> = arrayListOf("بازیکن ۱", "بازیکن ۲", "بازیکن ۳", "بازیکن ۴"),
             playerEmojis: ArrayList<String> = arrayListOf("🦁", "🦅", "🦊", "🐼")
         ) = GameTableFragment().apply {
             arguments = Bundle().apply {
                 putInt(ARG_BURN_MODE, burnModeCode)
                 putInt(ARG_LOCAL_SEAT, localSeatIndex)
+                putBoolean(ARG_IS_HOST, isHost)
                 putStringArrayList(ARG_PLAYER_NAMES, playerNames)
                 putStringArrayList(ARG_PLAYER_EMOJIS, playerEmojis)
             }
@@ -61,6 +70,10 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
     private var lastAnnouncedTurnKey: String? = null
     private val disconnectedSeats: LinkedHashSet<Int> = linkedSetOf()
 
+    private var isLocalGuestDisconnected: Boolean = false
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private var autoReconnectRunnable: Runnable? = null
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentGameTableBinding.inflate(inflater, container, false)
         return binding.root
@@ -72,7 +85,7 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         val burnMode = JokerBurnMode.values().firstOrNull { it.code == modeCode } ?: JokerBurnMode.MODE_3
 
         localViewerIndex = (arguments?.getInt(ARG_LOCAL_SEAT, 0) ?: 0).coerceIn(0, 3)
-        isHost = (localViewerIndex == 0 && activity.activeServer != null) || activity.activeClient == null
+        isHost = arguments?.getBoolean(ARG_IS_HOST, localViewerIndex == 0) ?: (localViewerIndex == 0)
 
         val argNames = arguments?.getStringArrayList(ARG_PLAYER_NAMES)
         val argEmojis = arguments?.getStringArrayList(ARG_PLAYER_EMOJIS)
@@ -165,20 +178,68 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
     }
 
     private fun attachGuestNetwork(activity: MainActivity) {
-        val client = activity.activeClient ?: return
+        val client = activity.activeClient
+        if (client == null) {
+            isLocalGuestDisconnected = true
+            engine.state.statusMessage = "اتصال با میزبان برقرار نیست."
+            return
+        }
+        client.onConnected = {
+            if (_binding != null && isAdded) {
+                isLocalGuestDisconnected = false
+                cancelAutoReconnect()
+                engine.state.statusMessage = "اتصال با میزبان برقرار شد؛ در حال همگام‌سازی..."
+                binding.tvStatusBanner.announceForAccessibility(engine.state.statusMessage)
+                renderGameState()
+            }
+        }
         client.onMessageReceived = { msg ->
             if (_binding != null && isAdded && msg is LobbyMessage.GameState) {
+                isLocalGuestDisconnected = false
+                cancelAutoReconnect()
                 applyRemoteGameState(activity, msg.snapshot)
             }
         }
         client.onError = { err ->
             if (_binding != null && isAdded) {
-                engine.state.statusMessage = "خطای شبکه: $err"
+                isLocalGuestDisconnected = true
+                val msg = "اتصال با میزبان قطع شد ($err). تلاش مجدد خودکار تا ۳ ثانیه دیگر..."
+                engine.state.statusMessage = msg
+                binding.tvStatusBanner.announceForAccessibility(msg)
+                scheduleAutoReconnect(activity)
                 renderGameState()
             }
         }
         client.lastGameState?.let { buffered ->
             applyRemoteGameState(activity, buffered.snapshot)
+        }
+    }
+
+    private fun scheduleAutoReconnect(activity: MainActivity) {
+        cancelAutoReconnect()
+        val runnable = Runnable {
+            if (_binding != null && isAdded && isLocalGuestDisconnected) {
+                attemptGuestReconnect(activity)
+            }
+        }
+        autoReconnectRunnable = runnable
+        reconnectHandler.postDelayed(runnable, AUTO_RECONNECT_DELAY_MS)
+    }
+
+    private fun cancelAutoReconnect() {
+        autoReconnectRunnable?.let { reconnectHandler.removeCallbacks(it) }
+        autoReconnectRunnable = null
+    }
+
+    private fun attemptGuestReconnect(activity: MainActivity) {
+        cancelAutoReconnect()
+        val client = activity.activeClient ?: return
+        engine.state.statusMessage = "در حال اتصال مجدد به میزبان..."
+        renderGameState()
+        val started = client.reconnect()
+        if (!started) {
+            engine.state.statusMessage = "نشانی میزبان در دسترس نیست؛ لطفاً به لابی برگردید."
+            renderGameState()
         }
     }
 
@@ -254,6 +315,7 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
                         lastPlayedCardId = card.id
                         if (foul != null) {
                             lastEventAudio = foul.audioFileName
+                            binding.root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                         }
                         stateChanged = true
                     }
@@ -384,6 +446,10 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
             }
         }
 
+        if (snapshot.lastEventAudio.startsWith("foul_")) {
+            binding.root.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+
         announceTransitionAudio(
             activity = activity,
             lastPlayedBy = snapshot.lastPlayedBy,
@@ -437,12 +503,6 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         }
     }
 
-    private fun showMandatoryEightWarning() {
-        val msg = "امتیاز تیم ۴۰ به بالاست؛ جمع خوانده تیم باید حداقل ۸ باشد!"
-        binding.tvStatusBanner.text = msg
-        binding.tvStatusBanner.announceForAccessibility(msg)
-    }
-
     private fun formatPlayerDisplay(targetIndex: Int): String {
         val rel = engine.state.getRelativePlayerPersian(localViewerIndex, targetIndex)
         val p = engine.state.players.getOrNull(targetIndex)
@@ -472,11 +532,13 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
 
     override fun onVolumeUpPressed(): Boolean {
         val state = engine.state
-        if (disconnectedSeats.isEmpty() &&
+        if (!isLocalGuestDisconnected &&
+            disconnectedSeats.isEmpty() &&
             state.phase == GamePhase.PLAYING &&
             state.round.currentTurnPlayer == localViewerIndex &&
             selectedCard != null
         ) {
+            binding.root.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             sendSelectedCardIfReady()
             return true
         }
@@ -487,7 +549,7 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         val activity = requireActivity() as MainActivity
         val card = selectedCard ?: return
         val state = engine.state
-        if (disconnectedSeats.isNotEmpty()) return
+        if (isLocalGuestDisconnected || disconnectedSeats.isNotEmpty()) return
         if (state.phase != GamePhase.PLAYING) return
         if (state.round.currentTurnPlayer != localViewerIndex) return
 
@@ -545,6 +607,15 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         val panel = binding.phaseActionPanel
         panel.removeAllViews()
 
+        // Guest lost connection to Host: provide immediate manual reconnect alongside auto-retry
+        if (!isHost && isLocalGuestDisconnected) {
+            panel.visibility = View.VISIBLE
+            addActionButtonWithAnnouncement(panel, "تلاش مجدد اتصال به میزبان") {
+                attemptGuestReconnect(activity)
+            }
+            return
+        }
+
         if (disconnectedSeats.isNotEmpty() && engine.state.phase != GamePhase.GAME_OVER) {
             val missingSeat = disconnectedSeats.first()
             binding.tvStatusBanner.text = "بازیکن ${formatPlayerDisplay(missingSeat)} قطع شده است؛ بازی متوقف است."
@@ -590,7 +661,8 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
                     panel.visibility = View.VISIBLE
                     val density = resources.displayMetrics.density
                     val minHeightPx = (48 * density).toInt()
-                    val marginPx = (3 * density).toInt()
+                    val marginPx = (4 * density).toInt()
+                    val isVision = activity.visionManager.isVisionMode
                     val rows = listOf((2..5).toList(), (6..9).toList(), (10..13).toList())
                     rows.forEach { bidRow ->
                         val row = LinearLayout(requireContext()).apply {
@@ -606,20 +678,23 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
                             val btn = Button(requireContext()).apply {
                                 text = bidVal.toString()
                                 contentDescription = "خواندن $bidVal دست"
-                                textSize = 15f
+                                textSize = if (isVision) 18f else 15f
                                 minimumHeight = minHeightPx
-                                layoutParams = LinearLayout.LayoutParams(0, minHeightPx, 1f).apply {
+                                if (isVision) {
+                                    backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.vision_btn_bg))
+                                    setTextColor(ContextCompat.getColor(context, R.color.vision_btn_fg))
+                                }
+                                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                                     marginStart = marginPx
                                     marginEnd = marginPx
                                 }
                             }
                             activity.visionManager.bindAccessibleButton(btn, activity.audioManager, "num_$bidVal.mp3") {
-                                if (!isHost) {
-                                    val myTeam = localViewerIndex % 2
-                                    val myScore = engine.state.teamScores[myTeam]
-                                    if (myScore >= 40 && bidVal == 13 && engine.state.round.isLawrence) {
-                                        return@bindAccessibleButton
-                                    }
+                                if (!isHost && bidVal == 13 && engine.state.round.isLawrence) {
+                                    val msg = "لارنس قبلاً در این دور اعلام شده است."
+                                    binding.tvStatusBanner.text = msg
+                                    binding.tvStatusBanner.announceForAccessibility(msg)
+                                    return@bindAccessibleButton
                                 }
                                 dispatchLocalAction(activity, LobbyMessage.GameAction(ACTION_BID, intArg = bidVal))
                             }
@@ -684,13 +759,41 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         }
     }
 
+    private fun createStyledActionButton(label: String): Button {
+        val activity = requireActivity() as MainActivity
+        val isVision = activity.visionManager.isVisionMode
+        val density = resources.displayMetrics.density
+        val minHeightPx = (48 * density).toInt()
+        val marginBottomPx = (8 * density).toInt()
+        return Button(requireContext()).apply {
+            text = label
+            contentDescription = label
+            textSize = if (isVision) 17f else 15f
+            minimumHeight = minHeightPx
+            if (isVision) {
+                backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.vision_btn_bg))
+                setTextColor(ContextCompat.getColor(context, R.color.vision_btn_fg))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = marginBottomPx
+            }
+        }
+    }
+
     private fun addActionButton(parent: LinearLayout, label: String, audioFile: String, onClick: () -> Unit) {
         val activity = requireActivity() as MainActivity
-        val btn = Button(requireContext()).apply {
-            text = label
-            textSize = 15f
-        }
+        val btn = createStyledActionButton(label)
         activity.visionManager.bindAccessibleButton(btn, activity.audioManager, audioFile, onClick)
+        parent.addView(btn)
+    }
+
+    private fun addActionButtonWithAnnouncement(parent: LinearLayout, label: String, onClick: () -> Unit) {
+        val activity = requireActivity() as MainActivity
+        val btn = createStyledActionButton(label)
+        activity.visionManager.bindAccessibleButtonWithAnnouncement(btn, label, onClick)
         parent.addView(btn)
     }
 
@@ -702,8 +805,9 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
 
     override fun onVisionModeChanged(isVisionMode: Boolean) {
         if (_binding == null || !isAdded) return
+        val ctx = requireContext()
         val textColor = ContextCompat.getColor(
-            requireContext(),
+            ctx,
             if (isVisionMode) R.color.vision_text else R.color.normal_text
         )
         binding.tvScoreBoard.setTextColor(textColor)
@@ -712,11 +816,21 @@ class GameTableFragment : Fragment(), VisionModeListener, VolumeUpActionHandler 
         binding.tvCenterTrick.setTextColor(textColor)
         binding.tvHandLabel.setTextColor(textColor)
         binding.btnSendCard.visibility = View.VISIBLE
+        if (isVisionMode) {
+            binding.btnSendCard.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.vision_btn_bg))
+            binding.btnSendCard.setTextColor(ContextCompat.getColor(ctx, R.color.vision_btn_fg))
+        } else {
+            binding.btnSendCard.backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.accent_primary))
+            binding.btnSendCard.setTextColor(ContextCompat.getColor(ctx, R.color.vision_btn_fg))
+        }
+        renderPhaseActions()
         renderHand()
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
+        cancelAutoReconnect()
+        reconnectHandler.removeCallbacksAndMessages(null)
         (activity as? MainActivity)?.let { act ->
             act.activeServer?.onGameActionReceived = null
             act.activeServer?.onPlayerDisconnected = null

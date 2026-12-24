@@ -21,9 +21,9 @@ data class HostBeaconPayload(
 )
 
 /**
- * Pure-Kotlin JSON line protocol for local TCP communication & UDP hotspot discovery (v0.0.5).
- * Safely handles special characters (:, ,, ", \, newlines), Persian text, and multi-codepoint emojis
- * with zero external dependencies and full JUnit compatibility.
+ * Pure-Kotlin JSON line protocol for local TCP communication & UDP hotspot discovery (v0.1.0).
+ * Safely handles special characters (:, ,, ", \, newlines), Persian text, multi-codepoint emojis,
+ * and malformed JSON inputs (strict progress guards prevent infinite loops) with zero external dependencies.
  */
 object LobbyProtocol {
 
@@ -230,58 +230,84 @@ object LobbyProtocol {
 
         fun readValue(): Any? {
             skipWs()
-            if (pos >= s.length) return null
-            return when (s[pos]) {
+            if (pos >= s.length) throw IllegalArgumentException("Unexpected end of JSON")
+            return when (val ch = s[pos]) {
                 '{' -> readObject()
                 '[' -> readArray()
                 '"' -> readString()
                 't', 'f' -> readBoolean()
-                'n' -> { pos += 4; null }
-                else -> readNumber()
+                'n' -> readNull()
+                '-', in '0'..'9' -> readNumber()
+                else -> throw IllegalArgumentException("Unexpected JSON token '$ch' at $pos")
             }
         }
 
         fun readObject(): Map<String, Any?> {
             val map = LinkedHashMap<String, Any?>()
+            if (pos >= s.length || s[pos] != '{') throw IllegalArgumentException("Expected '{'")
             pos++ // '{'
             skipWs()
-            if (pos < s.length && s[pos] == '}') { pos++; return map }
+            if (pos < s.length && s[pos] == '}') {
+                pos++
+                return map
+            }
             while (pos < s.length) {
                 skipWs()
+                if (pos >= s.length || s[pos] != '"') throw IllegalArgumentException("Expected string key at $pos")
                 val key = readString()
                 skipWs()
-                if (pos < s.length && s[pos] == ':') pos++
+                if (pos >= s.length || s[pos] != ':') throw IllegalArgumentException("Expected ':' at $pos")
+                pos++
                 val value = readValue()
                 map[key] = value
                 skipWs()
-                if (pos < s.length && s[pos] == ',') { pos++; continue }
-                if (pos < s.length && s[pos] == '}') { pos++; break }
-                break
+                if (pos < s.length && s[pos] == ',') {
+                    pos++
+                    continue
+                }
+                if (pos < s.length && s[pos] == '}') {
+                    pos++
+                    return map
+                }
+                throw IllegalArgumentException("Expected ',' or '}' at $pos")
             }
-            return map
+            throw IllegalArgumentException("Unterminated JSON object")
         }
 
         fun readArray(): List<Any?> {
             val list = ArrayList<Any?>()
+            if (pos >= s.length || s[pos] != '[') throw IllegalArgumentException("Expected '['")
             pos++ // '['
             skipWs()
-            if (pos < s.length && s[pos] == ']') { pos++; return list }
-            while (pos < s.length) {
-                list.add(readValue())
-                skipWs()
-                if (pos < s.length && s[pos] == ',') { pos++; continue }
-                if (pos < s.length && s[pos] == ']') { pos++; break }
-                break
+            if (pos < s.length && s[pos] == ']') {
+                pos++
+                return list
             }
-            return list
+            while (pos < s.length) {
+                val before = pos
+                list.add(readValue())
+                if (pos == before) throw IllegalArgumentException("Parser made no progress in array at $pos")
+                skipWs()
+                if (pos < s.length && s[pos] == ',') {
+                    pos++
+                    continue
+                }
+                if (pos < s.length && s[pos] == ']') {
+                    pos++
+                    return list
+                }
+                throw IllegalArgumentException("Expected ',' or ']' at $pos")
+            }
+            throw IllegalArgumentException("Unterminated JSON array")
         }
 
         fun readString(): String {
+            if (pos >= s.length || s[pos] != '"') throw IllegalArgumentException("Expected '\"' at $pos")
             pos++ // '"'
             val sb = StringBuilder()
             while (pos < s.length) {
                 val ch = s[pos++]
-                if (ch == '"') break
+                if (ch == '"') return sb.toString()
                 if (ch == '\\' && pos < s.length) {
                     when (val esc = s[pos++]) {
                         '"' -> sb.append('"')
@@ -293,8 +319,12 @@ object LobbyProtocol {
                         'u' -> {
                             if (pos + 4 <= s.length) {
                                 val hex = s.substring(pos, pos + 4)
-                                sb.append(hex.toInt(16).toChar())
+                                val code = hex.toIntOrNull(16)
+                                    ?: throw IllegalArgumentException("Invalid unicode escape: $hex")
+                                sb.append(code.toChar())
                                 pos += 4
+                            } else {
+                                throw IllegalArgumentException("Truncated unicode escape")
                             }
                         }
                         else -> sb.append(esc)
@@ -303,28 +333,47 @@ object LobbyProtocol {
                     sb.append(ch)
                 }
             }
-            return sb.toString()
+            throw IllegalArgumentException("Unterminated JSON string")
         }
 
         fun readBoolean(): Boolean {
-            return if (s.startsWith("true", pos)) {
-                pos += 4; true
-            } else {
-                pos += 5; false
+            return when {
+                s.startsWith("true", pos) -> {
+                    pos += 4
+                    true
+                }
+                s.startsWith("false", pos) -> {
+                    pos += 5
+                    false
+                }
+                else -> throw IllegalArgumentException("Invalid boolean at $pos")
             }
+        }
+
+        fun readNull(): Any? {
+            if (s.startsWith("null", pos)) {
+                pos += 4
+                return null
+            }
+            throw IllegalArgumentException("Invalid null literal at $pos")
         }
 
         fun readNumber(): Int {
             val start = pos
             if (pos < s.length && s[pos] == '-') pos++
+            val digitsStart = pos
             while (pos < s.length && s[pos].isDigit()) pos++
-            return s.substring(start, pos).toIntOrNull() ?: 0
+            if (pos == digitsStart) throw IllegalArgumentException("Invalid number at $start")
+            return s.substring(start, pos).toIntOrNull()
+                ?: throw IllegalArgumentException("Out-of-range integer at $start")
         }
     }
 
     @Suppress("UNCHECKED_CAST")
     private fun parseJsonObject(json: String): Map<String, Any?>? {
         val reader = JsonReader(json)
-        return reader.readValue() as? Map<String, Any?>
+        val parsed = reader.readValue() as? Map<String, Any?> ?: return null
+        reader.skipWs()
+        return if (reader.pos == json.length) parsed else null
     }
 }

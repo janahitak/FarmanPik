@@ -1,40 +1,49 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/onboardingRoot"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical"
-    android:gravity="center"
-    android:padding="24dp">
+    android:fillViewport="true">
 
-    <TextView
-        android:id="@+id/tvOnboardingQuestion"
+    <LinearLayout
+        android:id="@+id/onboardingRoot"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/onboarding_question"
-        android:textAlignment="center"
-        android:textSize="20sp"
-        android:textStyle="bold"
-        android:textColor="@color/normal_text"
-        android:layout_marginBottom="32dp" />
+        android:orientation="vertical"
+        android:gravity="center"
+        android:padding="24dp">
 
-    <Button
-        android:id="@+id/btnSelectNormal"
-        android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:text="@string/btn_normal_user"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:layout_marginBottom="16dp" />
+        <TextView
+            android:id="@+id/tvOnboardingQuestion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/onboarding_question"
+            android:textAlignment="center"
+            android:textSize="20sp"
+            android:textStyle="bold"
+            android:textColor="@color/normal_text"
+            android:accessibilityHeading="true"
+            android:layout_marginBottom="32dp" />
 
-    <Button
-        android:id="@+id/btnSelectVision"
-        android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:text="@string/btn_vision_user"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:backgroundTint="@color/vision_btn_bg"
-        android:textColor="@color/vision_btn_fg" />
+        <Button
+            android:id="@+id/btnSelectNormal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:text="@string/btn_normal_user"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:layout_marginBottom="16dp" />
 
-</LinearLayout>
+        <Button
+            android:id="@+id/btnSelectVision"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
+            android:text="@string/btn_vision_user"
+            android:textSize="18sp"
+            android:textStyle="bold"
+            android:backgroundTint="@color/vision_btn_bg"
+            android:textColor="@color/vision_btn_fg" />
+
+    </LinearLayout>
+</ScrollView>

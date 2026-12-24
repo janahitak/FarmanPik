@@ -5,5 +5,7 @@
         <item name="colorPrimaryVariant">#009624</item>
         <item name="colorOnPrimary">#000000</item>
         <item name="android:statusBarColor">#000000</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
     </style>
 </resources>

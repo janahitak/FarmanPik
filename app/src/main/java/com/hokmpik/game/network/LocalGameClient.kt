@@ -22,8 +22,21 @@ class LocalGameClient(
     var sessionToken: String = ""
         private set
 
+    @Volatile
+    var lastHostIp: String? = null
+        private set
+
+    @Volatile
+    var lastPort: Int = 8765
+        private set
+
+    @Volatile
+    var isConnected: Boolean = false
+        private set
+
     private var socket: Socket? = null
     private var writer: PrintWriter? = null
+    private var connectionJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
     companion object {
@@ -31,13 +44,32 @@ class LocalGameClient(
     }
 
     fun connect(hostIp: String, port: Int = 8765) {
-        scope.launch {
+        lastHostIp = hostIp
+        lastPort = port
+        startConnection(hostIp, port)
+    }
+
+    fun reconnect(): Boolean {
+        val ip = lastHostIp ?: return false
+        startConnection(ip, lastPort)
+        return true
+    }
+
+    private fun startConnection(hostIp: String, port: Int) {
+        connectionJob?.cancel()
+        closeSocketQuietly()
+        isConnected = false
+
+        connectionJob = scope.launch {
+            var currentSocket: Socket? = null
             try {
                 val s = Socket()
+                currentSocket = s
                 socket = s
                 s.connect(InetSocketAddress(hostIp, port), CONNECT_TIMEOUT_MS)
                 val out = PrintWriter(s.getOutputStream(), true)
                 writer = out
+                isConnected = true
 
                 out.println(LobbyProtocol.encodeHello(profile.name, profile.emoji, sessionToken))
                 withContext(Dispatchers.Main) { onConnected?.invoke() }
@@ -53,12 +85,25 @@ class LocalGameClient(
                     }
                     withContext(Dispatchers.Main) { onMessageReceived?.invoke(decoded) }
                 }
+                isConnected = false
                 if (isActive) {
                     withContext(Dispatchers.Main) { onError?.invoke("اتصال با میزبان قطع شد.") }
                 }
+            } catch (e: CancellationException) {
+                isConnected = false
+                throw e
             } catch (e: Exception) {
+                isConnected = false
                 if (isActive) {
                     withContext(Dispatchers.Main) { onError?.invoke(e.message ?: "خطا در اتصال به میزبان") }
+                }
+            } finally {
+                if (socket === currentSocket) {
+                    writer = null
+                }
+                try {
+                    currentSocket?.close()
+                } catch (_: Exception) {
                 }
             }
         }
@@ -83,13 +128,21 @@ class LocalGameClient(
         onError = null
     }
 
-    fun disconnect() {
-        detachListeners()
-        lastGameState = null
-        scope.cancel()
+    private fun closeSocketQuietly() {
+        writer = null
         try {
             socket?.close()
         } catch (_: Exception) {
         }
+        socket = null
+    }
+
+    fun disconnect() {
+        detachListeners()
+        lastGameState = null
+        isConnected = false
+        connectionJob?.cancel()
+        scope.cancel()
+        closeSocketQuietly()
     }
 }

@@ -30,12 +30,14 @@
                 android:textSize="16sp"
                 android:textStyle="bold"
                 android:textColor="@color/normal_text"
+                android:accessibilityHeading="true"
                 android:layout_marginBottom="8dp" />
 
             <EditText
                 android:id="@+id/etPlayerName"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:hint="نام کوتاه خود را بنویس (مثلاً علی)"
                 android:contentDescription="ورود نام کوتاه بازیکن"
                 android:maxLength="16"
@@ -43,9 +45,10 @@
                 android:inputType="textPersonName"
                 android:textSize="16sp"
                 android:paddingHorizontal="12dp"
+                android:paddingVertical="10dp"
                 android:background="#22FFFFFF"
                 android:textColor="@color/normal_text"
-                android:textColorHint="#BBBBBB"
+                android:textColorHint="#CCCCCC"
                 android:layout_marginBottom="10dp" />
 
             <TextView
@@ -79,12 +82,14 @@
             android:textSize="20sp"
             android:textStyle="bold"
             android:textColor="@color/normal_text"
+            android:accessibilityHeading="true"
             android:layout_marginBottom="24dp" />
 
         <Button
             android:id="@+id/btnHostGame"
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
             android:text="@string/btn_host"
             android:contentDescription="ساخت میز بازی به عنوان میزبان"
             android:textSize="18sp"
@@ -94,7 +99,8 @@
         <Button
             android:id="@+id/btnJoinGame"
             android:layout_width="match_parent"
-            android:layout_height="64dp"
+            android:layout_height="wrap_content"
+            android:minHeight="64dp"
             android:text="@string/btn_join"
             android:contentDescription="پیوستن به میز بازی به عنوان مهمان"
             android:textSize="18sp"

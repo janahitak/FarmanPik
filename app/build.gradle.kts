@@ -5,14 +5,14 @@ plugins {
 
 android {
     namespace = "com.hokmpik.game"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.hokmpik.game"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 8
-        versionName = "0.0.8"
+        targetSdk = 35
+        versionCode = 9
+        versionName = "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

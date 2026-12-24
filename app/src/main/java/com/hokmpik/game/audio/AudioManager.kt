@@ -8,12 +8,13 @@ import android.util.Log
 import java.util.ArrayDeque
 
 /**
- * Offline Sequential Audio Player (v0.0.2).
+ * Offline Sequential Audio Player (v0.1.0).
  *
  * Plays all 93 bundled Persian MP3 files from:
  *     app/src/main/assets/audio/
  *
- * Keeps a safe No-Op fallback so a missing or unreadable asset NEVER crashes the app.
+ * Uses non-blocking prepareAsync() with generation guards so playback never blocks
+ * the UI thread (zero ANR risk) and missing/unreadable assets NEVER crash the app.
  */
 class AudioManager(private val context: Context) {
 
@@ -26,6 +27,7 @@ class AudioManager(private val context: Context) {
     private val queue: ArrayDeque<String> = ArrayDeque()
     private var mediaPlayer: MediaPlayer? = null
     private var isPlaying = false
+    private var playbackGeneration = 0L
 
     /** Enqueues one or more MP3 filenames (relative to assets/audio/) for sequential playback. */
     fun playSequence(vararg fileNames: String) {
@@ -52,6 +54,7 @@ class AudioManager(private val context: Context) {
     }
 
     private fun stopAllInternal() {
+        playbackGeneration++
         queue.clear()
         releasePlayer()
         isPlaying = false
@@ -65,6 +68,7 @@ class AudioManager(private val context: Context) {
         }
 
         val assetPath = "$AUDIO_ASSET_DIR/$nextFile"
+        val currentGen = ++playbackGeneration
         try {
             releasePlayer()
             isPlaying = true
@@ -73,17 +77,38 @@ class AudioManager(private val context: Context) {
             context.assets.openFd(assetPath).use { afd ->
                 player.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
             }
-            player.setOnCompletionListener {
+            player.setOnPreparedListener { prepared ->
+                if (currentGen != playbackGeneration || mediaPlayer !== prepared) {
+                    safeRelease(prepared)
+                    return@setOnPreparedListener
+                }
+                try {
+                    prepared.start()
+                } catch (e: Exception) {
+                    Log.d(TAG, "[Audio Safe Fallback] Start failed for $assetPath (${e.message})")
+                    releasePlayer()
+                    isPlaying = false
+                    playNext()
+                }
+            }
+            player.setOnCompletionListener { completed ->
+                if (currentGen != playbackGeneration || mediaPlayer !== completed) {
+                    safeRelease(completed)
+                    return@setOnCompletionListener
+                }
                 releasePlayer()
                 playNext()
             }
-            player.setOnErrorListener { _, _, _ ->
+            player.setOnErrorListener { failed, _, _ ->
+                if (currentGen != playbackGeneration || mediaPlayer !== failed) {
+                    safeRelease(failed)
+                    return@setOnErrorListener true
+                }
                 releasePlayer()
                 playNext()
                 true
             }
-            player.prepare()
-            player.start()
+            player.prepareAsync()
         } catch (e: Exception) {
             // Safe Fallback: missing or unreadable audio file must NEVER crash the app.
             Log.d(TAG, "[Audio Safe Fallback] Could not play asset: $assetPath (${e.message})")
@@ -97,14 +122,18 @@ class AudioManager(private val context: Context) {
         val player = mediaPlayer
         mediaPlayer = null
         if (player != null) {
-            try {
-                if (player.isPlaying) player.stop()
-            } catch (_: Exception) {
-            }
-            try {
-                player.release()
-            } catch (_: Exception) {
-            }
+            safeRelease(player)
+        }
+    }
+
+    private fun safeRelease(player: MediaPlayer) {
+        try {
+            if (player.isPlaying) player.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            player.release()
+        } catch (_: Exception) {
         }
     }
 }

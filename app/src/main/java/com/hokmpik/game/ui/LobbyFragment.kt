@@ -1,5 +1,6 @@
 package com.hokmpik.game.ui
 
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -127,17 +128,26 @@ class LobbyFragment : Fragment(), VisionModeListener {
             server?.updateBurnMode(getSelectedBurnMode().code)
         }
 
-        binding.btnSwap12.setOnClickListener {
+        activity.visionManager.bindAccessibleButtonWithAnnouncement(
+            binding.btnSwap12,
+            "جابه‌جایی جایگاه دو و سه"
+        ) {
             server?.swapGuestSeats(1, 2)
-            it.announceForAccessibility("جایگاه دو و سه جابه‌جا شد")
+            binding.btnSwap12.announceForAccessibility("جایگاه دو و سه جابه‌جا شد")
         }
-        binding.btnSwap23.setOnClickListener {
+        activity.visionManager.bindAccessibleButtonWithAnnouncement(
+            binding.btnSwap23,
+            "جابه‌جایی جایگاه سه و چهار"
+        ) {
             server?.swapGuestSeats(2, 3)
-            it.announceForAccessibility("جایگاه سه و چهار جابه‌جا شد")
+            binding.btnSwap23.announceForAccessibility("جایگاه سه و چهار جابه‌جا شد")
         }
-        binding.btnRandomTeams.setOnClickListener {
+        activity.visionManager.bindAccessibleButtonWithAnnouncement(
+            binding.btnRandomTeams,
+            "تشکیل تیم تصادفی"
+        ) {
             server?.randomizeTeams()
-            it.announceForAccessibility("تیم‌بندی تصادفی انجام شد")
+            binding.btnRandomTeams.announceForAccessibility("تیم‌بندی تصادفی انجام شد")
         }
     }
 
@@ -151,16 +161,22 @@ class LobbyFragment : Fragment(), VisionModeListener {
         binding.tvConnectionInfo.text = "به وای‌فای هات‌اسپات میزبان وصل شوید؛ میزهای فعال به‌صورت خودکار نمایش داده می‌شوند."
         binding.tvPlayersList.text = "در انتظار انتخاب میزبان..."
 
-        binding.btnToggleManualIp.setOnClickListener {
+        activity.visionManager.bindAccessibleButtonWithAnnouncement(
+            binding.btnToggleManualIp,
+            "اتصال دستی با نشانی آی‌پی"
+        ) {
             val showManual = binding.clientJoinPanel.visibility != View.VISIBLE
             binding.clientJoinPanel.visibility = if (showManual) View.VISIBLE else View.GONE
         }
 
-        binding.btnConnectHost.setOnClickListener {
+        activity.visionManager.bindAccessibleButtonWithAnnouncement(
+            binding.btnConnectHost,
+            "اتصال به میزبان"
+        ) {
             val ip = binding.etHostIp.text.toString().trim()
             if (ip.isEmpty()) {
                 binding.tvPlayersList.text = "لطفاً نشانی IP معتبر وارد کنید."
-                return@setOnClickListener
+                return@bindAccessibleButtonWithAnnouncement
             }
             connectToHost(activity, ip, 8765)
         }
@@ -199,13 +215,18 @@ class LobbyFragment : Fragment(), VisionModeListener {
         val density = resources.displayMetrics.density
         val minHeightPx = (52 * density).toInt()
         val marginBottomPx = (8 * density).toInt()
+        val isVision = activity.visionManager.isVisionMode
 
         hosts.forEach { host ->
             val label = "پیوستن به میز ${host.hostEmoji} ${host.hostName} (${host.connectedCount} از ${host.maxPlayers})"
             val btn = Button(requireContext()).apply {
                 text = label
                 contentDescription = label
-                textSize = 15f
+                textSize = if (isVision) 17f else 15f
+                if (isVision) {
+                    backgroundTintList = ColorStateList.valueOf(ContextCompat.getColor(context, R.color.vision_btn_bg))
+                    setTextColor(ContextCompat.getColor(context, R.color.vision_btn_fg))
+                }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
@@ -300,6 +321,7 @@ class LobbyFragment : Fragment(), VisionModeListener {
             GameTableFragment.newInstance(
                 burnModeCode = burnModeCode,
                 localSeatIndex = localSeatIndex,
+                isHost = isHost,
                 playerNames = names,
                 playerEmojis = emojis
             )

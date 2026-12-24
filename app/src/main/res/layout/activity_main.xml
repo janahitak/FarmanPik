@@ -24,12 +24,14 @@
             android:text="@string/app_name"
             android:textColor="@color/normal_text"
             android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:accessibilityHeading="true" />
 
         <Button
             android:id="@+id/btnVisionToggle"
             android:layout_width="wrap_content"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/btn_vision_label"
             android:textColor="@color/vision_btn_fg"
             android:backgroundTint="@color/vision_btn_bg"

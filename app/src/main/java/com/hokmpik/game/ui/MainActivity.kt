@@ -1,9 +1,12 @@
 package com.hokmpik.game.ui
 
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import com.hokmpik.game.R
 import com.hokmpik.game.accessibility.VisionModeManager
@@ -34,6 +37,15 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
+        // Android 15 (API 35+) enforces edge-to-edge; apply safe system-bar & cutout padding
+        ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
         visionManager = VisionModeManager(this)
         audioManager = AudioManager(this)
 
@@ -42,9 +54,12 @@ class MainActivity : AppCompatActivity() {
             audioManager = audioManager,
             audioFileName = "btn_vision.mp3"
         ) {
-            visionManager.toggleVisionMode()
+            val enabled = visionManager.toggleVisionMode()
+            binding.btnVisionToggle.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             applyThemeToShell()
             notifyActiveFragment()
+            val announcement = if (enabled) "حالت بینایی روشن شد" else "حالت بینایی خاموش شد"
+            binding.btnVisionToggle.announceForAccessibility(announcement)
         }
 
         applyThemeToShell()
@@ -78,6 +93,9 @@ class MainActivity : AppCompatActivity() {
         val titleColor = ContextCompat.getColor(this, if (isVision) R.color.vision_text else R.color.normal_text)
         binding.rootContainer.setBackgroundColor(bgColor)
         binding.tvAppTitle.setTextColor(titleColor)
+        val stateLabel = if (isVision) "روشن" else "خاموش"
+        binding.btnVisionToggle.contentDescription = "${getString(R.string.btn_vision_label)}، وضعیت: $stateLabel"
+        ViewCompat.setStateDescription(binding.btnVisionToggle, stateLabel)
     }
 
     private fun notifyActiveFragment() {

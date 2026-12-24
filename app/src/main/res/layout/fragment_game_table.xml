@@ -36,46 +36,53 @@
     </LinearLayout>
 
     <!-- Center Trick Area -->
-    <LinearLayout
-        android:id="@+id/trickArea"
+    <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:orientation="vertical"
-        android:gravity="center"
-        android:padding="12dp"
-        android:background="#26000000"
+        android:fillViewport="true"
         android:layout_marginBottom="8dp">
 
-        <TextView
-            android:id="@+id/tvStatusBanner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textAlignment="center"
-            android:textSize="16sp"
-            android:textStyle="bold"
-            android:textColor="@color/normal_text"
-            android:layout_marginBottom="10dp" />
-
-        <TextView
-            android:id="@+id/tvCenterTrick"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:textAlignment="center"
-            android:textSize="16sp"
-            android:lineSpacingExtra="6dp"
-            android:textColor="@color/normal_text" />
-
-        <!-- Dynamic Phase Controls (Bidding / Ruler Decision / Trump Choice) -->
         <LinearLayout
-            android:id="@+id/phaseActionPanel"
+            android:id="@+id/trickArea"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:gravity="center"
-            android:layout_marginTop="12dp"
-            android:visibility="gone" />
-    </LinearLayout>
+            android:padding="12dp"
+            android:background="#26000000">
+
+            <TextView
+                android:id="@+id/tvStatusBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAlignment="center"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:textColor="@color/normal_text"
+                android:accessibilityLiveRegion="polite"
+                android:layout_marginBottom="10dp" />
+
+            <TextView
+                android:id="@+id/tvCenterTrick"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textAlignment="center"
+                android:textSize="16sp"
+                android:lineSpacingExtra="6dp"
+                android:textColor="@color/normal_text" />
+
+            <!-- Dynamic Phase Controls (Bidding / Ruler Decision / Trump Choice / Reconnect) -->
+            <LinearLayout
+                android:id="@+id/phaseActionPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:gravity="center"
+                android:layout_marginTop="12dp"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
 
     <!-- Player 13-Card Hand -->
     <TextView
@@ -86,12 +93,14 @@
         android:textSize="14sp"
         android:textStyle="bold"
         android:textColor="@color/normal_text"
+        android:accessibilityHeading="true"
         android:layout_marginBottom="4dp" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvHand"
         android:layout_width="match_parent"
-        android:layout_height="155dp"
+        android:layout_height="wrap_content"
+        android:minHeight="148dp"
         android:clipToPadding="false"
         android:paddingVertical="4dp" />
 
@@ -99,8 +108,10 @@
     <Button
         android:id="@+id/btnSendCard"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
         android:text="@string/btn_send"
+        android:contentDescription="ارسال ورق انتخاب‌شده"
         android:textSize="18sp"
         android:textStyle="bold"
         android:layout_marginTop="6dp" />

@@ -2,6 +2,7 @@ package com.hokmpik.game.accessibility
 
 import android.content.Context
 import android.os.SystemClock
+import android.view.HapticFeedbackConstants
 import android.view.View
 import com.hokmpik.game.audio.AudioManager
 
@@ -39,16 +40,48 @@ class VisionModeManager(context: Context) {
         var lastTapTime = 0L
         view.setOnClickListener {
             if (!isVisionMode) {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onExecute()
                 return@setOnClickListener
             }
             val now = SystemClock.elapsedRealtime()
             if (now - lastTapTime <= DOUBLE_TAP_WINDOW_MS) {
                 lastTapTime = 0L
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onExecute()
             } else {
                 lastTapTime = now
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 audioManager.speakImmediate(audioFileName)
+            }
+        }
+    }
+
+    /**
+     * Vision-Mode two-tap binding for secondary buttons that do not have a bundled MP3 clip.
+     * First tap announces the Persian label via TalkBack + tactile feedback; second tap executes.
+     */
+    fun bindAccessibleButtonWithAnnouncement(
+        view: View,
+        announcementText: String,
+        onExecute: () -> Unit
+    ) {
+        var lastTapTime = 0L
+        view.setOnClickListener {
+            if (!isVisionMode) {
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onExecute()
+                return@setOnClickListener
+            }
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastTapTime <= DOUBLE_TAP_WINDOW_MS) {
+                lastTapTime = 0L
+                it.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onExecute()
+            } else {
+                lastTapTime = now
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                it.announceForAccessibility("$announcementText. برای اجرا دوباره لمس کنید")
             }
         }
     }

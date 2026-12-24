@@ -1,8 +1,11 @@
 package com.hokmpik.game.ui
 
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.hokmpik.game.R
 import com.hokmpik.game.databinding.ItemCardBinding
@@ -66,7 +69,22 @@ class CardAdapter(
             binding.tvCardRank.textSize = if (isVisionMode) 19f else 17f
             binding.tvCardFullName.textSize = if (isVisionMode) 14f else 12f
 
-            binding.root.setOnClickListener { onCardClicked(card) }
+            // Merge TalkBack announcement into a single coherent Persian label with selection state
+            binding.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            binding.tvCardSymbol.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            binding.tvCardRank.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            binding.tvCardFullName.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            binding.root.contentDescription = if (isSelected) {
+                "${card.persianName}، انتخاب‌شده"
+            } else {
+                card.persianName
+            }
+            ViewCompat.setStateDescription(binding.root, if (isSelected) "انتخاب‌شده" else null)
+
+            binding.root.setOnClickListener {
+                it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                onCardClicked(card)
+            }
         }
     }
 }

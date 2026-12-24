@@ -1,12 +1,14 @@
 package com.hokmpik.game.ui
 
 import android.os.Bundle
+import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import com.hokmpik.game.R
 import com.hokmpik.game.databinding.FragmentHomeBinding
@@ -64,7 +66,7 @@ class HomeFragment : Fragment(), VisionModeListener {
 
         val density = resources.displayMetrics.density
         val sizePx = (52 * density).toInt()
-        val marginPx = (4 * density).toInt()
+        val marginPx = (8 * density).toInt()
 
         PlayerProfile.PRESET_EMOJIS.forEach { avatar ->
             val btn = Button(requireContext()).apply {
@@ -76,6 +78,7 @@ class HomeFragment : Fragment(), VisionModeListener {
                     marginEnd = marginPx
                 }
                 setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                     selectedEmoji = avatar.emoji
                     saveCurrentProfile()
                     updateEmojiHighlights()
@@ -91,13 +94,19 @@ class HomeFragment : Fragment(), VisionModeListener {
     private fun updateEmojiHighlights() {
         val ctx = context ?: return
         val isVision = (activity as? MainActivity)?.visionManager?.isVisionMode == true
-        val selectedBg = ContextCompat.getColor(ctx, R.color.vision_btn_bg)
         val normalBg = ContextCompat.getColor(ctx, if (isVision) R.color.vision_surface else R.color.normal_surface)
 
         emojiButtons.forEach { (emoji, btn) ->
             val isSelected = emoji == selectedEmoji
-            btn.setBackgroundColor(if (isSelected) selectedBg else normalBg)
+            if (isSelected) {
+                btn.backgroundTintList = null
+                btn.setBackgroundResource(R.drawable.bg_emoji_selected)
+            } else {
+                btn.backgroundTintList = null
+                btn.setBackgroundColor(normalBg)
+            }
             btn.isSelected = isSelected
+            ViewCompat.setStateDescription(btn, if (isSelected) "انتخاب‌شده" else null)
         }
     }
 
