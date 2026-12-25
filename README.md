@@ -1,24 +1,17 @@
-# فرمان‌پیک (FarmanPik) — نسخهٔ 0.1.0
+# فرمان‌پیک (FarmanPik) — نسخهٔ 0.1.5
 
-اپلیکیشن اندرویدی کاملاً آفلاین بازی چهارنفرهٔ (۲ به ۲) **فرمان‌پیک** (حکم پیک) روی هات‌اسپات وای‌فای اندروید، با دو حالت رابط کاربری هم‌زمان: **حالت عادی** و **حالت بینایی** (پرتباین + راهنمای صوتی فارسی با ۹۳ فایل MP3 داخلی).
+اپلیکیشن اندرویدی کاملاً آفلاین بازی چهارنفرهٔ (۲ به ۲) **فرمان‌پیک** (حکم پیک) روی هات‌اسپات وای‌فای اندروید، با دو حالت رابط کاربری هم‌زمان: **حالت عادی** و **حالت بینایی** (پرتباین + راهنمای صوتی فارسی با ۹۳ فایل MP3 داخلی و فونت آفلاین وزیرمتن).
 
-## تغییرات نسخهٔ 0.1.0 (versionCode = 9)
-- **اتصال مجدد میان بازی برای مهمان‌ها (Reconnect):** افزودن `LocalGameClient.reconnect()` با حفظ `sessionToken`، تلاش مجدد خودکار پس از ۳ ثانیه و دکمهٔ فوری **«تلاش مجدد اتصال به میزبان»** در میز بازی.
-- **رفع باگ امنیتی/پایداری پارسر JSON:** افزودن محافظ پیشرفت و بررسی دقیق توکن‌ها در `LobbyProtocol.JsonReader` برای جلوگیری از حلقهٔ بی‌نهایت روی بسته‌های ناقص + تست واحد اختصاصی (`LobbyProtocolSafetyTest`).
-- **حذف خطر ANR در پخش صوت:** تبدیل `MediaPlayer.prepare()` همگام روی ترد اصلی به `prepareAsync()` با محافظ نسلی در `AudioManager`.
-- **جداسازی صریح نقش میزبان و مهمان:** ارسال صریح `ARG_IS_HOST` از لابی به میز بازی و اصلاح گارد کلاینت در خوانش لارنس.
-- **فونت آفلاین فارسی وزیرمتن (Vazirmatn-UI):** تعبیهٔ وزن‌های Regular، Medium و Bold در `res/font/` بدون نیاز به اینترنت.
-- **دسترس‌پذیری پیشرفته برای کاربران کم‌بینا و TalkBack:**
-  - یکپارچه‌سازی خوانش TalkBack کارت‌ها با وضعیت `انتخاب‌شده` و بازخورد لمسی (`HapticFeedback`).
-  - تبدیل ارتفاع‌های ثابت دکمه‌ها، فیلدها و کارت‌ها به `wrap_content + minHeight` برای مقیاس فونت تا ۲۰۰٪ بدون برش متن.
-  - افزودن `accessibilityLiveRegion="polite"` به بنر وضعیت و `accessibilityHeading="true"` به سرعنوان‌ها.
-  - پوشش کامل قرارداد دوضرب حالت بینایی و کنتراست زرد/مشکی روی دکمه‌های پویا و دکمه‌های لابی.
-  - مدیریت امن حاشیه‌های سیستم اندروید ۱۵ (`targetSdk = 35` + `WindowInsetsCompat`).
-- **خروجی ۳ معماری APK و CI:** فعال‌سازی `splits.abi` برای `arm64-v8a`، `armeabi-v7a` و `universal` در `app/build.gradle.kts` و `.github/workflows/build-apk.yml` با حفظ کلید امضای اصلی پروژه (`hokmpik-release.jks`).
+## تغییرات نسخهٔ 0.1.5 (versionCode = 10)
+- **ارتقای Android Gradle Plugin به `8.6.1`:** حداقل نسخهٔ رسمی توصیه‌شده برای `compileSdk = 35` و `targetSdk = 35` (سازگار با Gradle `8.7`).
+- **حذف `splits.abi` روی پروژهٔ خالص کاتلین:** چون پروژه هیچ کتابخانهٔ Native (`.so`) ندارد، ساخت یک فایل واحد و استاندارد **Universal Release APK** (`app-release.apk`) جایگزین splitهای تکراری با `versionCode` مشترک شد تا روی تمام پردازنده‌ها (`arm64-v8a`، `armeabi-v7a`، `x86_64`) بدون خطای متادیتای ABI نصب شود.
+- **سخت‌گیری امضای Release و بسته‌بندی منابع:** فعال‌سازی صریح `enableV1Signing`، `enableV2Signing` و `enableV3Signing`، هماهنگ‌سازی رمز کلید PKCS12 (`KEY_PASSWORD == KEYSTORE_PASSWORD`) و تعریف صریح `androidResources { noCompress += listOf("mp3", "ttf") }`.
+- **گیت‌های اجباری قابلیت نصب در CI (`.github/workflows/build-apk.yml`):** شکستن خودکار بیلد در صورت خطا در `zipalign -c -v 4`، تأیید `apksigner verify` (امضای v2 و v3 + اثر انگشت SHA-256 کلید رسمی)، `aapt2 dump badging`، بررسی نبود `android:testOnly` در مانیفست ادغام‌شده و بررسی فشرده‌نشدن (`Stored`) فایل `resources.arsc`.
+- **همگام‌سازی اصلاح تست واحد `HokmGameEngineTest`:** مقداردهی `teamClearedMandatoryEight` در تست تساوی ۵۴+ برای عبور کامل هر ۱۵ تست در اولین اجرا.
 
 ## ساخت و امضای نسخهٔ Release در GitHub Actions
-کلید امضای رسمی پروژه در پوشهٔ محلی `_local_signing/` قرار دارد (توسط `.gitignore` از گیت حذف شده است). برای ساخت خودکار Release در GitHub، چهار Secret زیر را در مخزن تنظیم کنید:
+کلید امضای رسمی پروژه در پوشهٔ محلی `_local_signing/` قرار دارد (توسط `.gitignore` از گیت حذف شده است). چهار Secret زیر در مخزن مورد نیاز است:
 - `KEYSTORE_BASE64`
 - `KEYSTORE_PASSWORD`
 - `KEY_ALIAS`
-- `KEY_PASSWORD`
+- `KEY_PASSWORD` (در فایل PKCS12 برابر با `KEYSTORE_PASSWORD`)

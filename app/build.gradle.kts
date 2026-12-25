@@ -11,25 +11,23 @@ android {
         applicationId = "com.hokmpik.game"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.1.0"
+        versionCode = 10
+        versionName = "0.1.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a", "armeabi-v7a")
-            isUniversalApk = true
-        }
+    // Pure-Kotlin app with zero native (.so) libraries:
+    // Build a single clean universal APK (no redundant ABI splits or duplicate versionCodes).
+
+    androidResources {
+        noCompress += listOf("mp3", "ttf")
     }
 
     val keystorePath = System.getenv("KEYSTORE_PATH")
     val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
     val keyAliasEnv = System.getenv("KEY_ALIAS")
-    val keyPasswordEnv = System.getenv("KEY_PASSWORD")
+    val keyPasswordEnv = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: keystorePassword
     val hasReleaseSigning = !keystorePath.isNullOrBlank() &&
         !keystorePassword.isNullOrBlank() &&
         !keyAliasEnv.isNullOrBlank() &&
@@ -42,6 +40,9 @@ android {
                 storePassword = keystorePassword
                 keyAlias = keyAliasEnv
                 keyPassword = keyPasswordEnv
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -49,6 +50,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            isShrinkResources = false
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }

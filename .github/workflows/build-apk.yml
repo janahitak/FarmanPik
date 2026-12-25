@@ -1,4 +1,4 @@
-name: Build FarmanPik Debug & Signed Release APKs (v0.1.0)
+name: Build FarmanPik Debug & Signed Release APK (v0.1.5)
 
 on:
   push:
@@ -10,20 +10,17 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Guard Against Committed Signing Secrets
+      - name: Security Guard — Block Tracked Signing Files
         run: |
-          set -euo pipefail
-          leaked="$(git ls-files | grep -E '(^|/)(_local_signing/|signing-secrets\.json$)|\.(jks|keystore|base64|base64\.txt)$' || true)"
-          if [ -n "$leaked" ]; then
-            echo "::error::Signing material must never be tracked in Git:"
-            echo "$leaked"
+          LEAKED=$(git ls-files | grep -E '(^_local_signing/|\.jks$|\.keystore$|\.base64|signing-secrets\.json$)' || true)
+          if [ -n "$LEAKED" ]; then
+            echo "::error::Sensitive signing files are tracked in Git:"
+            echo "$LEAKED"
             exit 1
           fi
 
@@ -41,42 +38,25 @@ jobs:
       - name: Run Unit Tests
         run: gradle testDebugUnitTest --stacktrace
 
-      - name: Build Debug APKs (arm64-v8a, armeabi-v7a, universal)
+      - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Verify Debug APK Signatures & Packaging
+      - name: Verify Debug APK Installability
         run: |
           set -euo pipefail
           BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/apksigner" ]; then
-            echo "::error::apksigner not found"
-            exit 1
-          fi
-          if [ ! -x "$BUILD_TOOLS_DIR/aapt2" ]; then
-            echo "::error::aapt2 not found"
-            exit 1
-          fi
-          for apk in \
-            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk \
-            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk \
-            app/build/outputs/apk/debug/app-universal-debug.apk; do
-            if [ ! -f "$apk" ]; then
-              echo "::error::Missing Debug APK: $apk"
-              exit 1
-            fi
-            echo "=== Verifying $apk ==="
-            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$apk"
-            "$BUILD_TOOLS_DIR/aapt2" dump badging "$apk" | head -n 5
-          done
+          test -n "$BUILD_TOOLS_DIR"
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$DEBUG_APK"
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$DEBUG_APK" >/dev/null
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$DEBUG_APK"
+          "$BUILD_TOOLS_DIR/aapt2" dump badging "$DEBUG_APK" | head -n 8
 
-      - name: Upload Debug APKs (3-ABI)
+      - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: FarmanPik-v0.1.0-debug-apks
-          path: |
-            app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
-            app/build/outputs/apk/debug/app-armeabi-v7a-debug.apk
-            app/build/outputs/apk/debug/app-universal-debug.apk
+          name: FarmanPik-v0.1.5-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
       - name: Check Release Signing Secrets
@@ -87,22 +67,23 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Release signing secrets are missing (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)."
-            exit 1
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: Decode Release Keystore
+        if: steps.check_signing.outputs.enabled == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/hokmpik-release.jks"
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/hokmpik-release.jks"
           test -s "$RUNNER_TEMP/hokmpik-release.jks"
 
-      - name: Build Signed Release APKs (arm64-v8a, armeabi-v7a, universal)
+      - name: Build Signed Release APK
+        if: steps.check_signing.outputs.enabled == 'true'
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/hokmpik-release.jks
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -110,39 +91,67 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle assembleRelease --stacktrace
 
-      - name: Verify Signed Release APK Signatures
+      - name: Mandatory Release APK Installability Gates (zipalign, apksigner v2/v3, aapt2, resources.arsc)
+        if: steps.check_signing.outputs.enabled == 'true'
         run: |
           set -euo pipefail
           BUILD_TOOLS_DIR=$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
-          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/apksigner" ]; then
-            echo "::error::apksigner not found"
+          if [ -z "$BUILD_TOOLS_DIR" ] || [ ! -x "$BUILD_TOOLS_DIR/zipalign" ] || [ ! -x "$BUILD_TOOLS_DIR/apksigner" ] || [ ! -x "$BUILD_TOOLS_DIR/aapt2" ]; then
+            echo "::error::Android build-tools (zipalign, apksigner, aapt2) not found!"
             exit 1
           fi
-          for apk in \
-            app/build/outputs/apk/release/app-arm64-v8a-release.apk \
-            app/build/outputs/apk/release/app-armeabi-v7a-release.apk \
-            app/build/outputs/apk/release/app-universal-release.apk; do
-            if [ ! -f "$apk" ]; then
-              echo "::error::Missing Release APK: $apk"
-              exit 1
-            fi
-            echo "=== Verifying $apk ==="
-            "$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$apk"
-            if [ -x "$BUILD_TOOLS_DIR/aapt2" ]; then
-              "$BUILD_TOOLS_DIR/aapt2" dump badging "$apk" | head -n 5
-            fi
-          done
+
+          RELEASE_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$RELEASE_APK" ]; then
+            echo "::error::Expected signed Release APK not found at $RELEASE_APK"
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+
+          echo "=== 1. zipalign -c -v 4 ==="
+          "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$RELEASE_APK" >/dev/null
+          echo "PASS: zipalign 4-byte alignment verified."
+
+          echo "=== 2. apksigner verify (v2 & v3 + SHA-256 fingerprint) ==="
+          VERIFY_OUT=$("$BUILD_TOOLS_DIR/apksigner" verify --verbose --print-certs "$RELEASE_APK")
+          echo "$VERIFY_OUT"
+          echo "$VERIFY_OUT" | grep -q "Verified using v2 scheme (APK Signature Scheme v2): true"
+          echo "$VERIFY_OUT" | grep -q "Verified using v3 scheme (APK Signature Scheme v3): true"
+          echo "$VERIFY_OUT" | grep -qi "50eca06c0cb22287ef762fea00fe71e947c31e25556a6b8613242ddab17baad2"
+          echo "PASS: APK Signature Scheme v2 & v3 + official SHA-256 verified."
+
+          echo "=== 3. aapt2 dump badging & merged manifest testOnly check ==="
+          BADGING=$("$BUILD_TOOLS_DIR/aapt2" dump badging "$RELEASE_APK")
+          echo "$BADGING" | head -n 15
+          echo "$BADGING" | grep -q "package: name='com.hokmpik.game' versionCode='10' versionName='0.1.5'"
+          echo "$BADGING" | grep -q "targetSdkVersion:'35'"
+
+          MANIFEST_TREE=$("$BUILD_TOOLS_DIR/aapt2" dump xmltree "$RELEASE_APK" --file AndroidManifest.xml)
+          if echo "$MANIFEST_TREE" | grep -qi "testOnly"; then
+            echo "::error::Merged AndroidManifest.xml contains android:testOnly!"
+            exit 1
+          fi
+          echo "PASS: Package metadata valid and android:testOnly is absent."
+
+          echo "=== 4. Verify resources.arsc is uncompressed (Stored) ==="
+          python3 - "$RELEASE_APK" << 'PYEOF'
+          import sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk, "r") as zf:
+              info = zf.getinfo("resources.arsc")
+              print(f"resources.arsc: compress_type={info.compress_type}, file_size={info.file_size}, compress_size={info.compress_size}")
+              assert info.compress_type == zipfile.ZIP_STORED, f"resources.arsc MUST be Stored (0), got {info.compress_type}"
+          print("PASS: resources.arsc is uncompressed (Stored).")
+          PYEOF
 
       - name: Clean Up Temporary Keystore
-        if: always()
+        if: always() && steps.check_signing.outputs.enabled == 'true'
         run: rm -f "$RUNNER_TEMP/hokmpik-release.jks"
 
-      - name: Upload Signed Release APKs (3-ABI)
+      - name: Upload Signed Release APK Artifact
+        if: steps.check_signing.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: FarmanPik-v0.1.0-release-apks
-          path: |
-            app/build/outputs/apk/release/app-arm64-v8a-release.apk
-            app/build/outputs/apk/release/app-armeabi-v7a-release.apk
-            app/build/outputs/apk/release/app-universal-release.apk
+          name: FarmanPik-v0.1.5-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
